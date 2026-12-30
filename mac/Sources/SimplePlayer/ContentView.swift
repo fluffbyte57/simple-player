@@ -47,6 +47,7 @@ struct ContentView: View {
             if player.fancy { FancyView(showLyrics: $showLyrics, showRoom: $showRoom) }
         }
         .frame(minWidth: 980, minHeight: 520)
+        .toolbar(player.fancy ? .hidden : .visible, for: .windowToolbar)
         .preferredColorScheme(.dark)
         .tint(.accent)
         .sheet(item: $naming) { n in

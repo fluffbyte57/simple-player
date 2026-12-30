@@ -202,6 +202,10 @@ final class Player: ObservableObject {
         if i != lyricIndex { lyricIndex = i }
     }
 
+    #if DEBUG
+    func pretendAtmos() { current?.atmos = true; headphones = true }     // for the self test: there's no Atmos music to test with
+    #endif
+
     // MARK: 3D room
 
     var canRoom: Bool { current?.atmos == true && headphones }

@@ -38,6 +38,10 @@ enum Library {
             }
         }
         s.trackNo = await trackNumber(asset)
+        if s.codec == "FLAC", let tags = Flac.read(url)?.tags {      // the Mac plays FLAC but doesn't read its tags
+            s.title = tags["TITLE"] ?? s.title; s.artist = tags["ARTIST"] ?? s.artist; s.album = tags["ALBUM"] ?? s.album
+            s.trackNo = Int((tags["TRACKNUMBER"] ?? "").split(separator: "/").first ?? "") ?? s.trackNo
+        }
         if s.sampleRate == 0 || s.channels == 0, let track = try? await asset.loadTracks(withMediaType: .audio).first,
            let format = try? await track.load(.formatDescriptions).first, let d = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee {
             s.sampleRate = Int(d.mSampleRate); s.channels = Int(d.mChannelsPerFrame)
@@ -63,9 +67,51 @@ enum Library {
     }
 
     static func cover(_ url: URL) async -> NSImage? {
+        if url.pathExtension.lowercased() == "flac" { return Flac.read(url)?.picture.flatMap(NSImage.init(data:)) }
         guard let tags = try? await AVURLAsset(url: url).load(.commonMetadata),
               let item = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: .commonIdentifierArtwork).first,
               let data = try? await item.load(.dataValue) else { return nil }
         return NSImage(data: data)
+    }
+}
+
+// Titles and cover art from a FLAC file's own header.
+enum Flac {
+    static func read(_ url: URL) -> (tags: [String: String], picture: Data?)? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        func take(_ n: Int) -> [UInt8]? { guard n > 0, let d = try? file.read(upToCount: n), d.count == n else { return nil }; return [UInt8](d) }
+        guard let start = take(4), start == Array("fLaC".utf8) else { return nil }
+        var tags: [String: String] = [:], picture: Data?
+        while let head = take(4) {
+            let size = Int(head[1]) << 16 | Int(head[2]) << 8 | Int(head[3]), kind = head[0] & 127
+            if kind == 4 || kind == 6 {
+                guard let b = take(size) else { break }
+                var at = 0
+                func number(big: Bool) -> Int? {
+                    guard at + 4 <= b.count else { return nil }
+                    let q = b[at..<at + 4].map(Int.init)
+                    at += 4
+                    return big ? q[0] << 24 | q[1] << 16 | q[2] << 8 | q[3] : q[3] << 24 | q[2] << 16 | q[1] << 8 | q[0]
+                }
+                func bytes(_ n: Int?) -> ArraySlice<UInt8>? { guard let n, n >= 0, at + n <= b.count else { return nil }; at += n; return b[at - n..<at] }
+                if kind == 4 {
+                    _ = bytes(number(big: false))
+                    for _ in 0..<(number(big: false) ?? 0) {
+                        guard let raw = bytes(number(big: false)) else { break }
+                        let text = String(decoding: raw, as: UTF8.self)
+                        guard let eq = text.firstIndex(of: "=") else { continue }
+                        let name = text[..<eq].uppercased(), value = String(text[text.index(after: eq)...])
+                        tags[name] = tags[name].map { name == "ARTIST" ? $0 + ", " + value : $0 } ?? value
+                    }
+                } else if picture == nil {
+                    _ = number(big: true); _ = bytes(number(big: true)); _ = bytes(number(big: true))      // kind, type, description
+                    at += 16                                                                                // width, height, depth, colours
+                    if let raw = bytes(number(big: true)) { picture = Data(raw) }
+                }
+            } else if size > 0 { guard let here = try? file.offset(), (try? file.seek(toOffset: here + UInt64(size))) != nil else { break } }
+            if head[0] & 128 != 0 { break }
+        }
+        return (tags, picture)
     }
 }

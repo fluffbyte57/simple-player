@@ -25,6 +25,7 @@ enum SelfTest {
                 await wait(2.5)
                 let t = p.av.currentTime().seconds
                 if s.url.lastPathComponent.contains("broken") { check(p.problem != nil, "\(s.url.lastPathComponent) reports a problem: \(p.problem ?? "none")"); continue }
+                if ["01 alac.m4a", "03 flac.flac"].contains(s.url.lastPathComponent) { check(p.cover != nil && s.artist == "Test" && s.album == "Tones", "\(s.url.lastPathComponent) has its cover and tags") }
                 check(t > 0.5 && p.problem == nil, "\(s.url.lastPathComponent) plays, at \(String(format: "%.2f", t)) s, lyrics \(p.lyrics?.count ?? 0), cover \(p.cover != nil), \(p.problem ?? "no problem")")
             }
             if let s = songs.first(where: { Lyrics.forSong($0.url) != nil }) {
@@ -41,13 +42,31 @@ enum SelfTest {
             // The room, with made-up sounds
             p.room.now = { SelfTest.sounds() }
             p.room.spectrum = { (0..<48).map { i in 0.45 + 0.35 * sin(Double(i) * 0.4 + Date().timeIntervalSinceReferenceDate * 3) } }
-            p.fancyForTest()
-            await wait(3)
+            if let s = songs.first(where: { Lyrics.forSong($0.url) != nil }) {
+                p.repeats = .one
+                p.start(s, from: songs); await wait(1); p.pretendAtmos()
+                UserDefaults.standard.set(false, forKey: "room"); await wait(1); shot("1-library")
+                UserDefaults.standard.set(true, forKey: "room"); await wait(2); shot("2-room")
+                p.setFancy(true); await wait(4); p.pretendAtmos(); await wait(1); shot("3-fancy")
+                check(NSApp.windows.contains { $0.styleMask.contains(.fullScreen) }, "fancy mode fills the screen")
+                p.setFancy(false); await wait(3); check(!NSApp.windows.contains { $0.styleMask.contains(.fullScreen) } && !p.fancy, "and leaves it again")
+                p.setFancy(true); await wait(3)
+                UserDefaults.standard.removeObject(forKey: "room"); p.repeats = .off
+            }
             check(!p.room.bars.isEmpty && p.room.shown.contains { $0 > 0.3 }, "3D room is running")
             say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED")
             if CommandLine.arguments.contains("--stay") { return }
             exit(bad == 0 ? 0 : 1)
         }
+    }
+
+    // A picture of just this app's window
+    static func shot(_ name: String) {
+        guard let w = NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) else { return }
+        let c = Process()
+        c.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        c.arguments = ["-x", "-o", "-l\(w.windowNumber)", "/tmp/\(name).png"]
+        try? c.run()
     }
 
     static func sounds() -> [SoundSpot] {
@@ -56,5 +75,4 @@ enum SelfTest {
                 SoundSpot(x: 1, y: 0, z: -0.8, level: 0.7, kind: 2), SoundSpot(x: sin(t) * 0.8, y: 1, z: cos(t) * 0.8, level: 0.6, kind: 4)]
     }
 }
-extension Player { func fancyForTest() { fancy = true } }
 #endif
