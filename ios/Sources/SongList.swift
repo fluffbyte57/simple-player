@@ -30,6 +30,10 @@ struct SongList: View {
             ForEach(shown) { s in
                 Button { player.start(s, from: shown) } label: { row(s) }.listRowBackground(Color.clear)
                     .contextMenu { menu(s) }
+                    .swipeActions(edge: .leading) {
+                        Button { player.playNext([s]) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }.tint(.indigo)
+                        Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }.tint(.orange)
+                    }
                     .swipeActions(edge: .trailing) {
                         if let live { Button("Remove") { player.update(live) { $0.songs.removeAll { $0 == s.id } } }.tint(.red) }
                     }
@@ -42,6 +46,12 @@ struct SongList: View {
         .searchable(text: $search, prompt: "Search")
         .navigationTitle(list?.name ?? "Songs")
         .toolbar {
+            if let live, !live.songs.isEmpty {
+                Menu {
+                    Button("Play Next") { player.playNext(live.songs.compactMap { player.library[$0] }) }
+                    Button("Play Last") { player.playLast(live.songs.compactMap { player.library[$0] }) }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Queue this playlist")
+            }
             if list == nil { Button { picking = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add music") } else { EditButton() }
         }
         .refreshable { await player.refresh() }
@@ -64,7 +74,8 @@ struct SongList: View {
     }
 
     private func row(_ s: Song) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
+            Thumb(song: s)
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).foregroundColor(s == player.current ? .accent : .primary)
                 Text(s.artist).font(.subheadline).foregroundColor(.secondary)
@@ -79,6 +90,8 @@ struct SongList: View {
 
     @ViewBuilder private func menu(_ s: Song) -> some View {
         Section(s.fullQualityText) {
+            Button { player.playNext([s]) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }
             Menu("Add to playlist") {
                 ForEach(player.playlists.filter { $0.id != list?.id }) { p in Button(p.name) { player.add([s], to: p) } }
                 Button("New playlist...") { naming = s }

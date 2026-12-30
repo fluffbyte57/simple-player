@@ -7,6 +7,7 @@ struct NowPlaying: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("page") private var page = Page.cover
     @State private var fancy = false
+    @State private var queue = false
 
     // Only what this song has; the choice itself is remembered for songs that have it
     private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
@@ -38,9 +39,10 @@ struct NowPlaying: View {
         }
         .foregroundColor(.primary)
         .background(Color(0x17191D).ignoresSafeArea())
+        .sheet(isPresented: $queue) { UpNext().presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
         #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else { page = Page(rawValue: p) ?? .cover } } }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else { page = Page(rawValue: p) ?? .cover } } }
         #endif
     }
 
@@ -65,7 +67,11 @@ struct NowPlaying: View {
                 Spacer(); button("forward.fill", "Next", 28) { player.step(1) }
                 Spacer(); button(player.repeats == .one ? "repeat.1" : "repeat", ["Repeat: off", "Repeat: all", "Repeat: this song"][player.repeats.rawValue], 20, player.repeats == .off ? .secondary : .accent) { player.repeats = Player.Repeat(rawValue: (player.repeats.rawValue + 1) % 3)! }
             }
-            if player.canRoom { Button { fancy = true } label: { Label("Fancy Atmos", systemImage: "sparkles") }.foregroundColor(.accent).frame(minHeight: 36) }
+            HStack {
+                if player.canRoom { Button { fancy = true } label: { Label("Fancy Atmos", systemImage: "sparkles") }.foregroundColor(.accent) }
+                Spacer()
+                Button { queue = true } label: { Label("Up Next", systemImage: "list.bullet") }.foregroundColor(.secondary)
+            }.frame(minHeight: 40)
         }
     }
 
@@ -131,5 +137,33 @@ struct PhoneFancy: View {
         guard player.current?.atmos == true else { return "This song isn't in Dolby Atmos" }
         guard player.singing, let l = player.lyrics else { return "" }
         return l[player.lyricIndex].text
+    }
+}
+
+// What plays after this song. Drag to reorder, swipe to remove, tap to jump.
+struct UpNext: View {
+    @EnvironmentObject var player: Player
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(player.upNext) { q in
+                    Button { player.jump(to: q) } label: {
+                        HStack(spacing: 12) {
+                            Thumb(song: q.song, size: 42)
+                            VStack(alignment: .leading, spacing: 1) { Text(q.song.title).foregroundColor(.primary); Text(q.song.artist).font(.subheadline).foregroundColor(.secondary) }.lineLimit(1)
+                            Spacer()
+                            if q.kind != .list { Text(q.kind == .next ? "Next" : "Last").font(.caption).foregroundColor(.accent) }
+                        }
+                    }.listRowBackground(Color.clear)
+                }
+                .onDelete { player.removeUpNext($0) }
+                .onMove { player.moveUpNext($0, $1) }
+            }
+            .listStyle(.plain).scrollContentBackground(.hidden).background(Color(0x1E2126))
+            .overlay { if player.upNext.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
+            .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
     }
 }

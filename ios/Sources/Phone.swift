@@ -30,10 +30,13 @@ extension Player {
             MainActor.assumeIsolated { self?.av.pause() }
         }
         try? FileManager.default.createDirectory(at: Playlist.folder, withIntermediateDirectories: true)
+        heard = { song, seconds in History.shared.hear(song, seconds) }
+        turned = { History.shared.finish() }
+        extraInfo = { LockArt.info(for: $0) }
     }
 
     // Reading hundreds of songs takes a while on a phone, so what was read is kept for next time.
-    nonisolated private static let memory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("library-1.json")
+    nonisolated private static let memory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("library-2.json")
     private struct Known: Codable { let path: String, size: Int, changed: Double, song: Song }
     nonisolated private static func stamp(_ path: String) -> (Int, Double)? {
         guard let a = try? FileManager.default.attributesOfItem(atPath: path), let size = a[.size] as? Int, let date = a[.modificationDate] as? Date else { return nil }
@@ -79,6 +82,7 @@ extension Player {
 
     func deleteSong(_ s: Song) {
         if current == s { step(1) }
+        forget(s)
         try? FileManager.default.removeItem(at: s.url)
         try? FileManager.default.removeItem(at: s.url.deletingPathExtension().appendingPathExtension("lrc"))
         library[s.id] = nil
@@ -87,7 +91,7 @@ extension Player {
 
 extension Song {
     init(url: URL, copying s: Song) {
-        self.init(url: url, title: s.title, artist: s.artist, album: s.album, trackNo: s.trackNo, duration: s.duration, codec: s.codec, lossless: s.lossless, unreadable: s.unreadable,
+        self.init(url: url, title: s.title, artist: s.artist, album: s.album, genre: s.genre, trackNo: s.trackNo, duration: s.duration, codec: s.codec, lossless: s.lossless, unreadable: s.unreadable,
                   sampleRate: s.sampleRate, bits: s.bits, channels: s.channels, kbps: s.kbps, atmos: s.atmos)
     }
 }

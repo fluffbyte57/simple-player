@@ -14,7 +14,7 @@ struct SimplePlayerApp: App {
                     PhoneTest.runIfAsked(player)
                     #endif
                 }
-                .onChange(of: phase) { p in if p == .active && !player.library.isEmpty { Task { await player.refresh() } } }      // songs may have been added from the PC
+                .onChange(of: phase) { p in if p == .active && !player.library.isEmpty { Task { await player.refresh() } } else if p == .background && !player.playing { History.shared.finish() } }      // songs may have been added from the PC
         }
     }
 }
@@ -22,16 +22,23 @@ struct SimplePlayerApp: App {
 struct RootView: View {
     @EnvironmentObject var player: Player
     @State private var open = false
+    @State private var tabNumber = 0
 
     var body: some View {
-        TabView {
-            tab(NavigationStack { SongList(list: nil) }).tabItem { Label("Songs", systemImage: "music.note") }
-            tab(NavigationStack { Playlists() }).tabItem { Label("Playlists", systemImage: "music.note.list") }
+        TabView(selection: $tabNumber) {
+            tab(NavigationStack { SongList(list: nil) }).tabItem { Label("Songs", systemImage: "music.note") }.tag(0)
+            tab(NavigationStack { Playlists() }).tabItem { Label("Playlists", systemImage: "music.note.list") }.tag(1)
+            tab(NavigationStack { ReplayHome() }).tabItem { Label("Replay", systemImage: "chart.bar.fill") }.tag(2)
         }
         .fullScreenCover(isPresented: $open) { NowPlaying() }
+        .onChange(of: player.current) { _ in
+            // Lock screen videos can only be made while the app is open, so the next few are made ahead
+            if UIApplication.shared.applicationState == .active, let c = player.current { LockArt.prepare([c] + player.upNext.prefix(3).map(\.song)) }
+        }
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.openPlayer)) { _ in open = true }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.tab)) { n in tabNumber = n.object as? Int ?? 0 }
         #endif
     }
 

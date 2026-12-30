@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string><key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.1.0</string><key>CFBundleVersion</key><string>2</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>
@@ -29,18 +29,23 @@ plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.gi
 <key>CFBundlePackageType</key><string>APPL</string><key>LSRequiresIPhoneOS</key><true/><key>UILaunchScreen</key><dict/>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
 <key>UIBackgroundModes</key><array><string>audio</string></array>
+<key>NSPhotoLibraryAddUsageDescription</key><string>Saves your Replay pictures to Photos.</string>
 <key>UIFileSharingEnabled</key><true/><key>LSSupportsOpeningDocumentsInPlace</key><true/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
-<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
-<key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string><string>AppIcon76x76</string></array></dict></dict>'
+'
 
 SHARED=../mac/Sources/SimplePlayer
 xcrun -sdk "$SDK" swiftc -target "$TARGET" -swift-version 5 -parse-as-library -module-name SimplePlayer "${FLAGS[@]}" \
   Sources/*.swift "$SHARED"/{Platform,Song,Library,Helper,Lyrics,LyricsView,Playlists,Player,HeadModel,IconShapes,RoomView}.swift \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks -o "$APP/SimplePlayer"
-swift icon.swift "$APP"
+# The icon, as an asset catalog like any App Store app has
+ICONS=build/Assets.xcassets/AppIcon.appiconset; mkdir -p "$ICONS"; swift icon.swift "$ICONS/icon.png"
+echo '{"info":{"version":1,"author":"xcode"}}' > build/Assets.xcassets/Contents.json
+echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"version":1,"author":"xcode"}}' > "$ICONS/Contents.json"
+xcrun actool build/Assets.xcassets --compile "$APP" --platform "$SDK" --minimum-deployment-target 16.0 --target-device iphone --target-device ipad --app-icon AppIcon --output-partial-info-plist build/icon.plist > /dev/null
+/usr/libexec/PlistBuddy -c "Merge build/icon.plist" "$APP/Info.plist"
 cp "../lib/Cavern licence.md" "$APP/"
 # Signed for nobody in particular; the sideloading tool signs it again with your own Apple ID
 codesign --force --sign - "$FW"; codesign --force --sign - "$APP"

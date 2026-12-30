@@ -3,6 +3,12 @@ import Combine
 import MediaPlayer
 import SwiftUI
 
+struct QueueItem: Identifiable {
+    enum Kind { case list, next, last }                     // from the list, or added with Play Next or Play Last
+    let id = UUID(), song: Song
+    var kind = Kind.list
+}
+
 @MainActor
 final class Player: ObservableObject {
     enum Repeat: Int { case off, all, one }
@@ -30,7 +36,13 @@ final class Player: ObservableObject {
     let av = AVPlayer()
     let room = RoomModel()
     private(set) var feed: SceneFeed?
-    private var source: [Song] = [], queue: [Song] = []     // the list playback started from, and the same in play order
+    @Published private(set) var queue: [QueueItem] = []     // everything in play order, with songs queued by hand mixed in
+    @Published private(set) var place = 0                   // where in it we are
+    private var source: [Song] = []                         // the list playback started from
+    var heard: ((Song, Double) -> Void)?                    // a bit more of a song was really listened to (seconds)
+    var turned: (() -> Void)?                               // a song ended, was skipped or started over
+    var extraInfo: ((Song) -> [String: Any])?               // more for the lock screen
+    private var lastTick = 0.0
     private var movedOnItsOwn = false, skipped = 0
     private var watching = Set<AnyCancellable>(), itemWatch: AnyCancellable?, endWatch: AnyCancellable?
 
@@ -145,28 +157,63 @@ final class Player: ObservableObject {
 
     func start(_ song: Song, from list: [Song]) {
         source = list
+        turned?()
         current = song
         movedOnItsOwn = false
         buildQueue()
         load(song)
     }
 
+    var upNext: [QueueItem] { place + 1 < queue.count ? Array(queue[(place + 1)...]) : [] }
+
+    // Songs queued by hand stay queued when shuffle changes or another list starts.
     private func buildQueue() {
-        queue = source
-        guard shuffle else { return }
-        queue.shuffle()
-        if let c = current, let i = queue.firstIndex(of: c) { queue.remove(at: i); queue.insert(c, at: 0) }
+        guard let c = current else { return }
+        let next = upNext.filter { $0.kind == .next }, last = upNext.filter { $0.kind == .last }
+        var list = source.map { QueueItem(song: $0) }
+        if shuffle { list.shuffle() }
+        if let i = list.firstIndex(where: { $0.song == c }) {
+            place = i
+            if shuffle { list.swapAt(0, i); place = 0 }
+        } else { list.insert(QueueItem(song: c), at: 0); place = 0 }
+        list.insert(contentsOf: next, at: place + 1)
+        queue = list + last
+    }
+
+    func playNext(_ songs: [Song]) {
+        guard current != nil, !queue.isEmpty else { if let s = songs.first { start(s, from: songs) }; return }
+        queue.insert(contentsOf: songs.map { QueueItem(song: $0, kind: .next) }, at: place + 1)
+    }
+    func playLast(_ songs: [Song]) {
+        guard current != nil, !queue.isEmpty else { if let s = songs.first { start(s, from: songs) }; return }
+        queue += songs.map { QueueItem(song: $0, kind: .last) }
+    }
+    func jump(to item: QueueItem) {
+        guard let i = queue.firstIndex(where: { $0.id == item.id }) else { return }
+        movedOnItsOwn = false
+        place = i
+        load(queue[i].song)
+    }
+    // Positions here count from the song after the current one.
+    func removeUpNext(_ at: IndexSet) { queue.remove(atOffsets: IndexSet(at.map { $0 + place + 1 })) }
+    func moveUpNext(_ from: IndexSet, _ to: Int) { queue.move(fromOffsets: IndexSet(from.map { $0 + place + 1 }), toOffset: to + place + 1) }
+    func forget(_ song: Song) {
+        let before = queue[..<min(place, queue.count)].filter { $0.song == song }.count
+        queue.removeAll { $0.song == song }
+        source.removeAll { $0 == song }
+        place = max(0, place - before)
     }
 
     func step(_ by: Int, byHand: Bool = true) {
-        guard let c = current, !queue.isEmpty else { return }
-        var i = (queue.firstIndex(of: c) ?? -1) + by
+        guard current != nil, !queue.isEmpty else { return }
+        var i = place + by
         if i >= queue.count || i < 0 {
-            if repeats == .off && !byHand { av.pause(); seek(0); return }
+            if repeats == .off && !byHand { turned?(); av.pause(); seek(0); return }
             i = i < 0 ? queue.count - 1 : 0
         }
         movedOnItsOwn = !byHand
-        load(queue[i])
+        place = i
+        load(queue[i].song)
     }
 
     func previous() { if av.currentTime().seconds > 3 { seek(0) } else { step(-1) } }
@@ -177,6 +224,8 @@ final class Player: ObservableObject {
     }
 
     private func load(_ song: Song) {
+        turned?()
+        lastTick = 0
         current = song
         problem = nil; position = 0; length = song.duration; lyricIndex = -1
         lyrics = Lyrics.forSong(song.url)
@@ -191,7 +240,7 @@ final class Player: ObservableObject {
         }
         endWatch = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item).receive(on: DispatchQueue.main).sink { [weak self, weak item] _ in
             guard let self, item === self.av.currentItem else { return }
-            if self.repeats == .one { self.seek(0); self.av.play() } else { self.step(1, byHand: false) }
+            if self.repeats == .one { self.turned?(); self.seek(0); self.av.play() } else { self.step(1, byHand: false) }
         }
         av.replaceCurrentItem(with: item)
         av.play()
@@ -216,6 +265,10 @@ final class Player: ObservableObject {
     }
 
     private func tick(_ t: Double) {
+        // Only time that really played counts, not jumps
+        let passed = t - lastTick
+        lastTick = t
+        if playing, passed > 0, passed < 0.7, let c = current { heard?(c, passed) }
         if !dragging { position = t }
         guard let lines = lyrics, lines[0].time != nil else { return }
         let i = lines.lastIndex { $0.time! <= t } ?? -1
@@ -278,12 +331,18 @@ final class Player: ObservableObject {
         }
     }
 
-    private func tellMac() {
+    func tellMac() {
         guard let s = current else { return }
         var info: [String: Any] = [MPMediaItemPropertyTitle: s.title, MPMediaItemPropertyArtist: s.artist, MPMediaItemPropertyAlbumTitle: s.album, MPMediaItemPropertyPlaybackDuration: length,
                                    MPNowPlayingInfoPropertyElapsedPlaybackTime: av.currentTime().seconds, MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0]
-        if let cover { info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { _ in cover } }
+        if let cover { info[MPMediaItemPropertyArtwork] = systemArtwork(cover) }
+        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        if !s.genre.isEmpty { info[MPMediaItemPropertyGenre] = s.genre }
+        if let more = extraInfo?(s) { info.merge(more) { a, _ in a } }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
     }
 }
+
+// Outside the class on purpose: the system asks for the picture on a thread of its own.
+private func systemArtwork(_ picture: PlatformImage) -> MPMediaItemArtwork { MPMediaItemArtwork(boundsSize: picture.size) { _ in picture } }

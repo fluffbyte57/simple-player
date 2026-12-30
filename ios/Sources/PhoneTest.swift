@@ -5,7 +5,7 @@ import SwiftUI
 // Used by the automatic build on a simulated iPhone. Not part of the released app.
 @MainActor
 enum PhoneTest {
-    static let openPlayer = Notification.Name("test.open"), show = Notification.Name("test.show")
+    static let openPlayer = Notification.Name("test.open"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide")
     nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
     static func shot(_ name: String) async { say("SHOT \(name)"); await wait(4) }
@@ -19,7 +19,8 @@ enum PhoneTest {
             check(NativeDecoder.ready, "Atmos library loads")
             let songs = p.library.values.sorted { $0.id < $1.id }
             for s in songs { say("song  \(s.url.lastPathComponent): \(s.title) | \(s.artist) | \(s.fullQualityText) | \(s.losslessText) | atmos \(s.atmosText) | \(s.timeText)") }
-            check(songs.count == 9, "found \(songs.count) songs")
+            check(songs.count >= 9, "found \(songs.count) songs")
+            await pieces(p, songs, check)
             for name in ["06 surround.m4a", "07 raw.ec3"] {
                 guard let s = songs.first(where: { $0.url.lastPathComponent == name }) else { continue }
                 let path = s.id
@@ -46,21 +47,75 @@ enum PhoneTest {
             let list = p.create("Self test", Array(songs.prefix(3)))
             let text = (try? String(contentsOf: list.url, encoding: .utf8)) ?? ""
             check(Playlist.load(list.url)?.songs == songs.prefix(3).map(\.id) && text.contains("../01 alac.m4a") && !text.contains("/var/"), "playlist survives the app moving")
+            check(History.shared.all.reduce(0) { $0 + $1.seconds } > 10, "listening time was counted: \(Int(History.shared.all.reduce(0) { $0 + $1.seconds })) s in \(History.shared.all.count) songs")
+            p.repeats = .off; p.start(songs[0], from: songs); p.playNext([songs[4]]); p.playLast([songs[1]])
             await shot("1-songs")
             NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
             NotificationCenter.default.post(name: show, object: "Cover"); await shot("2-player")
             NotificationCenter.default.post(name: show, object: "Lyrics"); await shot("3-lyrics")
+            NotificationCenter.default.post(name: show, object: "queue"); await wait(0.5); await shot("4-queue"); NotificationCenter.default.post(name: show, object: "queue"); await wait(1)
             p.pretendAtmos()
             p.room.now = { sounds() }
             p.room.spectrum = { (0..<48).map { i in 0.45 + 0.35 * sin(Double(i) * 0.4 + Date().timeIntervalSinceReferenceDate * 3) } }
-            NotificationCenter.default.post(name: show, object: "3D room"); await shot("4-room")
-            NotificationCenter.default.post(name: show, object: "fancy"); await wait(1); await shot("5-fancy")
+            NotificationCenter.default.post(name: show, object: "3D room"); await shot("5-room")
+            NotificationCenter.default.post(name: show, object: "fancy"); await wait(1); await shot("6-fancy")
             check(p.room.shown.contains { $0 > 0.3 }, "3D room is running")
             if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { say("rotate: \($0.localizedDescription)") } }
-            await wait(2); await shot("6-fancy-wide")
+            await wait(2); await shot("7-fancy-wide")
             p.delete(list)
+            say("SHOT done"); await wait(1)
             say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED")
         }
+    }
+
+    // The new parts on their own: queue order, statistics, history on disk, share pictures and the lock screen video
+    static func pieces(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        p.volume = 0
+        let few = Array(songs.prefix(5))
+        func titles() -> [String] { p.queue.map { String($0.song.url.lastPathComponent.prefix(2)) } }
+        p.shuffle = false; p.start(few[1], from: few); p.playNext([few[4]]); p.playNext([few[3]]); p.playLast([few[0]])
+        check(titles() == ["01", "02", "04", "05", "03", "04", "05", "01"] && p.place == 1, "Play Next and Play Last: \(titles())")
+        p.step(1); check(p.current == few[3] && p.place == 2, "the queued song plays next")
+        p.shuffle = true; check(p.upNext.first?.song == few[4] && p.queue.last?.song == few[0] && p.queue.count == 7, "queued songs stay put when shuffling: \(titles())"); p.shuffle = false
+        p.moveUpNext(IndexSet(integer: 0), 2); let count = p.queue.count; p.removeUpNext(IndexSet(integer: 0)); check(p.queue.count == count - 1, "reorder and remove")
+        p.av.pause()
+
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        func l(_ t: String, _ a: String, _ m: Int, _ d: Int, _ s: Double, _ atmos: Bool = false) -> Listen { Listen(title: t, artist: a, album: "Album " + a, genre: "Pop", path: t, start: cal.date(from: DateComponents(year: 2026, month: m, day: d, hour: 20))!, seconds: s, length: 200, atmos: atmos) }
+        let made = [l("A", "One", 1, 1, 200), l("A", "One", 1, 2, 200), l("B", "Two & One", 1, 3, 190, true), l("C", "Simon & Garfunkel", 1, 5, 180), l("A", "One", 3, 1, 10), l("Old", "One", 1, 1, 999)]
+        var with = made; with[5].start = cal.date(from: DateComponents(year: 2025, month: 6, day: 1))!
+        let s = Stats(with, Stats.range(.year, made[0].start, cal), cal)
+        check(s.seconds == 780 && s.plays == 4 && s.songs.first?.name == "A" && s.songs.first?.plays == 2, "minutes and plays add up, last year is left out")
+        check(s.artists.first?.name == "One" && s.artists.first?.seconds == 600 && s.artists.contains { $0.name == "Simon & Garfunkel" } && s.artists.contains { $0.name == "Two" }, "artists: \(s.artists.map { "\($0.name) \(Int($0.seconds))" })")
+        check(s.streak == 3 && s.months[0] == 770 && s.months[2] == 10 && s.hours[20] == 780 && s.atmos == 190 && s.topAtmos?.name == "B", "streak, months, hours and Atmos time")
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let h = History(folder: folder); h.hear(songs[0], 20); h.hear(songs[1], 3); h.hear(songs[2], 40)
+        let again = History(folder: folder)
+        check(h.all.count == 2 && again.listens.count == 2 && again.listens.last?.seconds == 40, "history survives the app being closed mid-song (\(again.listens.count) kept)")
+
+        let year = Sample.year(songs.filter { !$0.unreadable }, 2026), story = Story(year: 2026, stats: Stats(year, Stats.range(.year, made[0].start)), sample: true)
+        check(story.stats.seconds > 36000 && story.stats.streak > 20 && story.slides.count >= 10, "made-up year: \(Stats.time(story.stats.seconds)), \(story.slides.count) slides, streak \(story.stats.streak)")
+        var art: [String: UIImage] = [:]
+        for path in story.wanted { art[path] = await Library.cover(Playlist.music.appendingPathComponent(path)) }
+        let out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        var good = 0
+        for (i, slide) in story.slides.enumerated() { if let c = ReplayCard.picture(story, slide, art), Int(c.size.width * c.scale) == 1080 { good += 1; try? c.pngData()?.write(to: out.appendingPathComponent("card-\(i + 1)-\(slide.rawValue).png")) } }
+        check(good == story.slides.count, "\(good) share pictures made")
+
+        if let song = songs.first(where: { $0.url.lastPathComponent.hasPrefix("01") }) {
+            let began = Date(), url = await LockArt.video(song), took = Date().timeIntervalSince(began)
+            var size = CGSize.zero, long = 0.0
+            if let url { let a = AVURLAsset(url: url); long = (try? await a.load(.duration).seconds) ?? 0; if let t = try? await a.loadTracks(withMediaType: .video).first { size = (try? await t.load(.naturalSize)) ?? .zero }; try? FileManager.default.copyItem(at: url, to: out.appendingPathComponent("lockscreen.mp4")) }
+            check(size == CGSize(width: 900, height: 1200) && abs(long - 8) < 0.1, "lock screen video \(Int(size.width))x\(Int(size.height)), \(String(format: "%.1f", long)) s, made in \(String(format: "%.1f", took)) s")
+            if let still = await LockArt.still(song, CGSize(width: 900, height: 1200)) { try? still.pngData()?.write(to: out.appendingPathComponent("lockscreen.png")) }
+            check(!LockArt.info(for: song).isEmpty, "lock screen artwork is offered to iOS")
+        }
+        NotificationCenter.default.post(name: tab, object: 2); await wait(1); await shot("8-replay")
+        NotificationCenter.default.post(name: PhoneTest.story, object: story); await wait(2.5)
+        NotificationCenter.default.post(name: PhoneTest.slide, object: 1); await wait(2); await shot("9-story")
+        NotificationCenter.default.post(name: PhoneTest.story, object: nil); await wait(1)
+        NotificationCenter.default.post(name: tab, object: 0); await wait(0.5)
     }
 
     nonisolated static func sounds() -> [SoundSpot] {

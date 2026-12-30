@@ -2,7 +2,7 @@ import Foundation
 
 struct Song: Identifiable, Hashable, Codable {
     let url: URL
-    var title = "", artist = "", album = ""
+    var title = "", artist = "", album = "", genre = ""
     var trackNo = 0
     var duration = 0.0
 

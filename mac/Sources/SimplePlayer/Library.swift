@@ -38,8 +38,10 @@ enum Library {
             }
         }
         s.trackNo = await trackNumber(asset)
+        s.genre = await genre(asset)
         if s.codec == "FLAC", let tags = Flac.read(url)?.tags {      // the Mac plays FLAC but doesn't read its tags
             s.title = tags["TITLE"] ?? s.title; s.artist = tags["ARTIST"] ?? s.artist; s.album = tags["ALBUM"] ?? s.album
+            s.genre = tags["GENRE"] ?? s.genre
             s.trackNo = Int((tags["TRACKNUMBER"] ?? "").split(separator: "/").first ?? "") ?? s.trackNo
         }
         if s.sampleRate == 0 || s.channels == 0, let track = try? await asset.loadTracks(withMediaType: .audio).first,
@@ -64,6 +66,14 @@ enum Library {
             if let s = try? await item.load(.stringValue), let n = Int(s.split(separator: "/").first ?? "") { return n }
         }
         return 0
+    }
+
+    private static func genre(_ asset: AVURLAsset) async -> String {
+        for (format, id) in [(AVMetadataFormat.iTunesMetadata, AVMetadataIdentifier.iTunesMetadataUserGenre), (.id3Metadata, .id3MetadataContentType)] {
+            guard let items = try? await asset.loadMetadata(for: format), let item = AVMetadataItem.metadataItems(from: items, filteredByIdentifier: id).first else { continue }
+            if let s = try? await item.load(.stringValue), !s.isEmpty { return s }
+        }
+        return ""
     }
 
     static func cover(_ url: URL) async -> PlatformImage? {
