@@ -27,7 +27,7 @@ using WinStore = Windows.Storage;
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Simple Player")]
 [assembly: AssemblyProduct("Simple Player")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 namespace SimplePlayer
 {

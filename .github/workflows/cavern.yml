@@ -5,7 +5,7 @@
 #   a989b1563  Restore sparse JOC decoding and correct band predictors
 name: Cavern library
 on:
-  push: { branches: [fix-atmos], paths: [.github/workflows/cavern.yml] }
+  workflow_dispatch:
 permissions: { contents: read }
 jobs:
   build:
