@@ -1,6 +1,6 @@
 name: Mac app
 on:
-  push: { branches: [mac, ios], paths: [mac/**, src/**, lib/**, .github/workflows/mac.yml] }
+  push: { branches: [mac], paths: [mac/**, src/**, lib/**, .github/workflows/mac.yml] }
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
