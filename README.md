@@ -18,7 +18,7 @@ It plays ALAC, FLAC, WAV, MP3, AAC, WMA and Dolby Digital Plus. No music is incl
 
 ## Mac
 
-> **Work in progress:** this version is still being built and tested.
+> **New:** every change is tested automatically on an Apple silicon Mac, but this version hasn't been tried by hand yet, with real Dolby Atmos songs, or on an Intel Mac.
 
 This branch holds the Mac version, in [`mac/`](mac). It's a native app for macOS 13 or later, on Apple silicon and Intel.
 

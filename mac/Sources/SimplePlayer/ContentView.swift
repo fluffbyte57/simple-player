@@ -6,7 +6,7 @@ struct ContentView: View {
     @EnvironmentObject var player: Player
     @AppStorage("lyrics") private var showLyrics = true
     @AppStorage("room") private var showRoom = false
-    @State private var open: Playlist.ID?                    // nil = all songs
+    @State private var open: String? = ""                    // a playlist's id, or "" for all songs
     @State private var search = ""
     @State private var picked = Set<Song.ID>()
     @State private var order: [KeyPathComparator<Song>] = []
@@ -63,12 +63,12 @@ struct ContentView: View {
 
     private var sidebar: some View {
         List(selection: $open) {
-            Label("All songs", systemImage: "music.note.list").tag(Playlist.ID?.none)
+            Label("All songs", systemImage: "music.note.list").tag("")
             Section("Playlists") {
                 ForEach(player.playlists) { p in
-                    Label(p.name, systemImage: "list.bullet").tag(Playlist.ID?.some(p.id)).contextMenu {
+                    Label(p.name, systemImage: "list.bullet").tag(p.id).contextMenu {
                         Button("Rename...") { naming = Naming(renaming: p) }
-                        Button("Move to Trash") { if open == p.id { open = nil }; player.delete(p) }
+                        Button("Move to Trash") { if open == p.id { open = "" }; player.delete(p) }
                     }
                 }
             }
@@ -84,14 +84,9 @@ struct ContentView: View {
     }
 
     private func table(_ shown: [Song]) -> some View {
-        Table(shown, selection: $picked, sortOrder: $order) {
-            TableColumn("Title", value: \.title) { s in Text(s.title).foregroundColor(s == player.current ? .accent : .primary) }.width(min: 110, ideal: 200)
-            TableColumn("Artist", value: \.artist) { Text($0.artist).foregroundColor(.secondary) }.width(min: 80, ideal: 130)
-            TableColumn("Album", value: \.album) { Text($0.album).foregroundColor(.secondary) }.width(min: 80, ideal: 140)
-            TableColumn("Quality", value: \.qualityRank) { Text($0.qualityText).foregroundColor(.secondary) }.width(min: 130, ideal: 150)
-            TableColumn("Lossless", value: \.losslessRank) { Text($0.losslessText).foregroundColor(.secondary) }.width(min: 80, ideal: 105)
-            TableColumn("Atmos", value: \.atmosText) { Text($0.atmosText).foregroundColor(.secondary) }.width(min: 44, ideal: 54)
-            TableColumn("Time", value: \.duration) { Text($0.timeText).foregroundColor(.secondary) }.width(min: 40, ideal: 48)
+        GeometryReader { geo in
+            // Tight: keep the quality columns and leave out the rest
+            if geo.size.width < 700 { narrow(shown) } else { wide(shown) }
         }
         .contextMenu(forSelectionType: Song.ID.self) { ids in
             menu(shown.filter { ids.contains($0.id) }, shown)
@@ -107,6 +102,30 @@ struct ContentView: View {
                 Text(player.scanning ? "Reading your music..." : !search.isEmpty ? "No songs match your search." : list != nil ? "This playlist is empty.\nRight-click songs in All songs to add them."
                     : "No music found in\n\(player.folder.path)\nUse Change music folder to pick another one.").multilineTextAlignment(.center).foregroundColor(.secondary).allowsHitTesting(false)
             }
+        }
+    }
+
+    private func title(_ s: Song) -> some View { Text(s.title).foregroundColor(s == player.current ? .accent : .primary) }
+    private func quiet(_ text: String) -> some View { Text(text).foregroundColor(.secondary) }
+
+    private func wide(_ shown: [Song]) -> some View {
+        Table(shown, selection: $picked, sortOrder: $order) {
+            TableColumn("Title", value: \.title) { title($0) }.width(min: 110, ideal: 200)
+            TableColumn("Artist", value: \.artist) { quiet($0.artist) }.width(min: 70, ideal: 120)
+            TableColumn("Album", value: \.album) { quiet($0.album) }.width(min: 60, ideal: 120)
+            TableColumn("Quality", value: \.qualityRank) { quiet($0.qualityText) }.width(min: 145, ideal: 150)
+            TableColumn("Lossless", value: \.losslessRank) { quiet($0.losslessText) }.width(min: 96, ideal: 100)
+            TableColumn("Atmos", value: \.atmosText) { quiet($0.atmosText) }.width(min: 44, ideal: 48)
+            TableColumn("Time", value: \.duration) { quiet($0.timeText) }.width(min: 38, ideal: 42)
+        }
+    }
+
+    private func narrow(_ shown: [Song]) -> some View {
+        Table(shown, selection: $picked, sortOrder: $order) {
+            TableColumn("Title", value: \.title) { title($0) }.width(min: 80, ideal: 120)
+            TableColumn("Quality", value: \.qualityRank) { quiet($0.qualityText) }.width(min: 145, ideal: 146)
+            TableColumn("Lossless", value: \.losslessRank) { quiet($0.losslessText) }.width(min: 96, ideal: 97)
+            TableColumn("Atmos", value: \.atmosText) { quiet($0.atmosText) }.width(min: 44, ideal: 45)
         }
     }
 

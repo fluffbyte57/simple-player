@@ -47,6 +47,7 @@ enum SelfTest {
                 p.start(s, from: songs); await wait(1); p.pretendAtmos()
                 UserDefaults.standard.set(false, forKey: "room"); await wait(1); shot("1-library")
                 UserDefaults.standard.set(true, forKey: "room"); await wait(2); shot("2-room")
+                UserDefaults.standard.set(false, forKey: "lyrics"); UserDefaults.standard.set(false, forKey: "room"); await wait(1); shot("4-wide"); UserDefaults.standard.removeObject(forKey: "lyrics")
                 p.setFancy(true); await wait(4); p.pretendAtmos(); await wait(1); shot("3-fancy")
                 check(NSApp.windows.contains { $0.styleMask.contains(.fullScreen) }, "fancy mode fills the screen")
                 p.setFancy(false); await wait(3); check(!NSApp.windows.contains { $0.styleMask.contains(.fullScreen) } && !p.fancy, "and leaves it again")
