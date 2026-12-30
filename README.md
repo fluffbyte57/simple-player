@@ -2,7 +2,9 @@
 
 A small, no-fuss music player for the songs on your own computer. It shows what quality they really are, and plays Dolby Atmos in 3D.
 
-**You are on the Mac branch.** For the Windows download, see [Releases](../../releases/latest).
+**[Download the Mac beta](../../releases/tag/mac-v1.0.0-beta.1)** · [Download for Windows](../../releases/latest)
+
+You are on the Mac branch.
 
 ## What it does
 
@@ -35,7 +37,7 @@ bash mac/build.sh
 open "mac/build/Simple Player.app"
 ```
 
-Every push to this branch is also built and tested by [GitHub Actions](../../actions/workflows/mac.yml). When signed in to GitHub, you can download the finished app from the newest run, under **Artifacts**.
+Every push to this branch is also built and tested by [GitHub Actions](../../actions/workflows/mac.yml). When signed in to GitHub, you can get the very newest build there, under **Artifacts**.
 
 ### Opening a downloaded copy
 
