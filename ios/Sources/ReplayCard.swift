@@ -2,7 +2,10 @@ import SwiftUI
 
 // One Replay slide. The same view is shown in the story and turned into a picture for sharing.
 struct ReplayCard: View {
-    let story: Story, slide: Story.Slide, art: [String: UIImage], moving: Bool
+    let story: Story
+    let slide: Story.Slide
+    let art: [String: UIImage]
+    let moving: Bool
     private let palette: Palette
     @State private var started = Date()
     private var s: Stats { story.stats }

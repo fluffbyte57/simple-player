@@ -86,7 +86,8 @@ struct ReplayHome: View {
 }
 
 struct BarRow: View {
-    let values: [(String, Double)], color: Color
+    let values: [(String, Double)]
+    let color: Color
     var body: some View {
         let most = max(1, values.map(\.1).max() ?? 1), best = values.map(\.1).firstIndex(of: most)
         GeometryReader { g in
@@ -104,7 +105,10 @@ struct BarRow: View {
 }
 
 struct Story: Identifiable {
-    let id = UUID(), year: Int, stats: Stats, sample: Bool
+    let id = UUID()
+    let year: Int
+    let stats: Stats
+    let sample: Bool
     enum Slide: String, CaseIterable { case hello, minutes, song, songs, artist, artists, album, genre, atmos, months, streak, summary }
 
     var slides: [Slide] {
@@ -191,7 +195,7 @@ struct ReplayStory: View {
     @State private var art: [String: UIImage]?
     @State private var resume = false
     @State private var sharing: Shared?
-    struct Shared: Identifiable { let id = UUID(), pictures: [UIImage] }
+    struct Shared: Identifiable { let id = UUID(); let pictures: [UIImage] }
     private let clock = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     private let length = 8.0
 

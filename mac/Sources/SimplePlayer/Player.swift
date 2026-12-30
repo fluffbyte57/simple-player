@@ -5,7 +5,8 @@ import SwiftUI
 
 struct QueueItem: Identifiable {
     enum Kind { case list, next, last }                     // from the list, or added with Play Next or Play Last
-    let id = UUID(), song: Song
+    let id = UUID()
+    let song: Song
     var kind = Kind.list
 }
 
