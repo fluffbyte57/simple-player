@@ -5,7 +5,7 @@ import SwiftUI
 // Used by the automatic build: plays every song in a folder and reports what happened. Not part of the released app.
 @MainActor
 enum SelfTest {
-    static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
+    nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
 
     static func runIfAsked(_ p: Player) {
@@ -13,7 +13,7 @@ enum SelfTest {
         let folder = URL(fileURLWithPath: CommandLine.arguments[i + 1])
         Task {
             var bad = 0
-            func check(_ ok: Bool, _ what: String) { say((ok ? "ok    " : "FAIL  ") + what); if !ok { bad += 1 } }
+            @MainActor func check(_ ok: Bool, _ what: String) { say((ok ? "ok    " : "FAIL  ") + what); if !ok { bad += 1 } }
             while p.scanning { await wait(0.1) }
             p.folder = folder; p.library = [:]
             await p.scan()
