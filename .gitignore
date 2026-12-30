@@ -20,6 +20,8 @@
 *.jpeg
 *.png
 *.webp
+# except the screenshots, which only show made-up songs
+!docs/*.png
 
 # Build output: the app itself goes in Releases
 *.exe
