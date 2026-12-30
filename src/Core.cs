@@ -8,7 +8,9 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+#if !MAC
 using Windows.Foundation;
+#endif
 
 namespace SimplePlayer
 {
@@ -84,6 +86,7 @@ namespace SimplePlayer
         }
     }
 
+#if !MAC
     // Turns a Windows async call into a normal Task.
     public static class WinRt
     {
@@ -99,6 +102,7 @@ namespace SimplePlayer
             return done.Task;
         }
     }
+#endif
 
     public static class Library
     {
@@ -133,7 +137,9 @@ namespace SimplePlayer
             t.Codec = ext == ".ec3" || ext == ".eac3" ? "Dolby Digital Plus" : ext == ".ac3" ? "Dolby Digital"
                     : ext == ".ogg" ? "OGG" : ext == ".opus" ? "Opus" : ext.TrimStart('.').ToUpperInvariant();
 
+#if !MAC
             ReadWindowsTags(t);
+#endif
             try
             {
                 using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -157,6 +163,7 @@ namespace SimplePlayer
             return t;
         }
 
+#if !MAC
         // Windows already knows how to read tags for every format it supports.
         static void ReadWindowsTags(Track t)
         {
@@ -188,6 +195,7 @@ namespace SimplePlayer
 
         static object Get(IDictionary<string, object> p, string key) { object v; return p.TryGetValue(key, out v) ? v : null; }
         static int Int(IDictionary<string, object> p, string key) { object v = Get(p, key); return v == null ? 0 : (int)Convert.ToUInt32(v); }
+#endif
 
         // ---- MP4 / M4A -------------------------------------------------------
 

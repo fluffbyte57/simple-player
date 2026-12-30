@@ -1,0 +1,51 @@
+name: Mac app
+on:
+  push: { branches: [mac] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Build for release
+        run: bash mac/build.sh release && mv mac/build/SimplePlayer-mac.zip . && file "mac/build/Simple Player.app/Contents/MacOS/"* && du -sh "mac/build/Simple Player.app"
+      - uses: actions/upload-artifact@v4
+        with: { name: SimplePlayer-mac, path: SimplePlayer-mac.zip }
+      - name: Make test sounds
+        run: |
+          command -v ffmpeg || brew install --quiet ffmpeg
+          mkdir -p /tmp/songs && cd /tmp/songs
+          tone() { ffmpeg -v error -y -f lavfi -i "sine=440:duration=8:sample_rate=$1" -ac "$2" -metadata title="$3" -metadata artist="Test" -metadata album="Tones" "${@:5}" "$4"; }
+          tone 44100 2 "ALAC tone" "01 alac.m4a" -c:a alac
+          tone 96000 2 "Hi-res tone" "02 hires.m4a" -c:a alac -sample_fmt s32p
+          tone 44100 2 "FLAC tone" "03 flac.flac"
+          tone 44100 2 "MP3 tone" "04 mp3.mp3" -b:a 192k
+          tone 44100 2 "AAC tone" "05 aac.m4a" -c:a aac -b:a 192k
+          tone 48000 6 "Surround tone" "06 surround.m4a" -c:a eac3 -b:a 448k
+          tone 48000 6 "Raw surround" "07 raw.ec3" -c:a eac3 -b:a 448k
+          tone 48000 2 "WAV 100% #1" "08 wav 100% #1.wav" -c:a pcm_s24le
+          printf 'not music at all' > "09 broken.m4a"
+          printf '[ti:x]\n[00:01.00]first line\n[00:03.00]second line\n[00:05.00]third line\n' > "01 alac.lrc"
+          ls -la
+      - name: Test the decoder helper
+        run: |
+          D="mac/build/Simple Player.app/Contents/MacOS/decoder"
+          ls /tmp/songs/*.* | grep -v lrc > /tmp/list.txt; "$D" info /tmp/list.txt
+          time "$D" "/tmp/songs/06 surround.m4a" speakers 0 | wc -c
+          time "$D" "/tmp/songs/07 raw.ec3" headphones 96000 | wc -c
+      - name: Test the app
+        run: |
+          bash mac/build.sh debug
+          APP="mac/build/Simple Player.app/Contents/MacOS/Simple Player"
+          "$APP" --selftest /tmp/songs --stay > /tmp/test.txt 2>&1 & PID=$!
+          for i in $(seq 90); do grep -qE 'ALL PASSED|FAILED$' /tmp/test.txt && break; kill -0 $PID 2>/dev/null || break; sleep 1; done
+          sleep 2; screencapture -x /tmp/fancy.png || true
+          kill $PID 2>/dev/null || true; grep TEST /tmp/test.txt || true; echo ---; grep -v TEST /tmp/test.txt | head -40 || true
+          grep -q 'ALL PASSED' /tmp/test.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-pictures, path: /tmp/*.png, if-no-files-found: ignore }

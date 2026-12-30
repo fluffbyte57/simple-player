@@ -23,7 +23,7 @@ namespace SimplePlayer
         const float SubGain = 1.4f;     // the subwoofer channel, next to the others
         const float HeadGain = 2.1f;    // how much louder the head model makes everything else
 
-        static int Main(string[] args)
+        internal static int Main(string[] args)
         {
             try { Run(args[0], args[1] == "headphones", long.Parse(args[2])); return 0; }
             catch (IOException e) { Console.Error.WriteLine(e.Message); return 2; }      // also: the player closed the pipe

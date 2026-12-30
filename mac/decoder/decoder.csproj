@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Atmos helper for the Mac. Shares its code with the Windows version in ../../src. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>decoder</AssemblyName>
+    <RootNamespace>SimplePlayer</RootNamespace>
+    <StartupObject>SimplePlayer.MacProgram</StartupObject>
+    <DefineConstants>$(DefineConstants);MAC</DefineConstants>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>disable</Nullable>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="MacProgram.cs" />
+    <Compile Include="../../src/Core.cs;../../src/Decoder.cs;../../src/DolbyFrames.cs;../../src/Ears.cs" />
+    <Reference Include="Cavern"><HintPath>../../lib/Cavern.dll</HintPath></Reference>
+    <Reference Include="Cavern.Format"><HintPath>../../lib/Cavern.Format.dll</HintPath></Reference>
+    <!-- Keep all of Cavern, so nothing it looks up by name gets trimmed away -->
+    <TrimmerRootAssembly Include="Cavern" />
+    <TrimmerRootAssembly Include="Cavern.Format" />
+  </ItemGroup>
+</Project>

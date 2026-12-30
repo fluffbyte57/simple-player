@@ -1,0 +1,51 @@
+import SwiftUI
+
+@main
+struct SimplePlayerApp: App {
+    @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
+    @StateObject private var player = Player()
+
+    var body: some Scene {
+        Window("Simple Player", id: "main") {
+            ContentView().environmentObject(player).onAppear {
+                delegate.attach(player)
+                #if DEBUG
+                SelfTest.runIfAsked(player)
+                #endif
+            }
+        }
+        .defaultSize(width: 1260, height: 760)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandMenu("Playback") {
+                Button("Play or Pause") { player.toggle() }
+                Button("Next") { player.step(1) }.keyboardShortcut(.rightArrow)
+                Button("Previous") { player.previous() }.keyboardShortcut(.leftArrow)
+                Divider()
+                Button("Fancy Atmos") { player.setFancy(!player.fancy) }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!player.canRoom && !player.fancy)
+                Button("Rescan Music") { Task { await player.scan() } }.keyboardShortcut("r")
+            }
+        }
+    }
+}
+
+final class Delegate: NSObject, NSApplicationDelegate {
+    private weak var player: Player?
+    private var keys: Any?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    @MainActor func applicationWillTerminate(_ n: Notification) { player?.feed?.stop() }
+
+    @MainActor func attach(_ p: Player) {
+        guard player == nil else { return }
+        player = p
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            MainActor.assumeIsolated {
+                if e.keyCode == 53 && p.fancy { p.setFancy(false); return nil }                                                   // Esc
+                if e.keyCode == 49 && p.current != nil && !(e.window?.firstResponder is NSText) && e.modifierFlags.intersection([.command, .control, .option]).isEmpty { p.toggle(); return nil }     // Space
+                return e
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { p.fancy = false } }
+    }
+}
