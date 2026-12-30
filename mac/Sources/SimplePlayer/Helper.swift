@@ -8,24 +8,9 @@ struct SoundSpot {
 
 // The decoder program inside the app. It reads song quality and unpacks where every Atmos sound is.
 enum Helper {
-    static var program: URL { Bundle.main.url(forAuxiliaryExecutable: "decoder") ?? URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("decoder") }
-
     static func info(_ files: [URL]) -> [String: Song] {
-        guard !files.isEmpty else { return [:] }
-        let list = FileManager.default.temporaryDirectory.appendingPathComponent("songs-\(UUID().uuidString).txt")
-        defer { try? FileManager.default.removeItem(at: list) }
-        let p = Process(), out = Pipe()
-        p.executableURL = program
-        p.arguments = ["info", list.path]
-        p.standardOutput = out
-        do {
-            try files.map(\.path).joined(separator: "\n").write(to: list, atomically: true, encoding: .utf8)
-            try p.run()
-        } catch { return [:] }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
         var found: [String: Song] = [:]
-        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+        for line in lines(files) {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count == 10 else { continue }
             var s = Song(url: URL(fileURLWithPath: f[0]))
@@ -37,6 +22,29 @@ enum Helper {
         }
         return found
     }
+
+    #if os(macOS)
+    static var program: URL { Bundle.main.url(forAuxiliaryExecutable: "decoder") ?? URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("decoder") }
+
+    private static func lines(_ files: [URL]) -> [String] {
+        guard !files.isEmpty else { return [] }
+        let list = FileManager.default.temporaryDirectory.appendingPathComponent("songs-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: list) }
+        let p = Process(), out = Pipe()
+        p.executableURL = program
+        p.arguments = ["info", list.path]
+        p.standardOutput = out
+        do {
+            try files.map(\.path).joined(separator: "\n").write(to: list, atomically: true, encoding: .utf8)
+            try p.run()
+        } catch { return [] }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+    }
+    #else
+    private static func lines(_ files: [URL]) -> [String] { files.compactMap { NativeDecoder.info($0.path) } }
+    #endif
 }
 
 // Where every sound is, for each moment of one Atmos song. Filled in the background, well ahead of the music.
@@ -45,17 +53,26 @@ final class SceneFeed {
     private let song: Song, frame: Double
     private let lock = NSLock()
     private var scenes: [Int: [UInt8]] = [:]
-    private var process: Process?
     private var run = 0, writing = 0, finished = false
+    #if os(macOS)
+    private var process: Process?
+    #endif
 
     init(_ song: Song) {
         self.song = song
         frame = 1536 / Double(song.sampleRate > 0 ? song.sampleRate : 48000)
         start(at: 0)
     }
-    deinit { process?.terminate() }
+    deinit { halt() }
 
-    func stop() { lock.lock(); run += 1; process?.terminate(); process = nil; lock.unlock() }
+    func stop() { lock.lock(); run += 1; halt(); lock.unlock() }
+
+    private func halt() {
+        #if os(macOS)
+        process?.terminate()
+        process = nil
+        #endif
+    }
 
     // After a jump: carry on from there if that part isn't known yet and isn't about to be.
     func seek(_ seconds: Double) {
@@ -66,11 +83,22 @@ final class SceneFeed {
         if !ready { start(at: i) }
     }
 
+    // Keeps one frame. False means it's no longer wanted.
+    private func keep(_ scene: [UInt8], _ i: Int, _ mine: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard run == mine else { return false }
+        scenes[i] = scene; writing = i
+        return true
+    }
+    private func done(_ mine: Int) { lock.lock(); if run == mine { finished = true }; lock.unlock() }
+
     private func start(at first: Int) {
         lock.lock()
-        process?.terminate()
+        halt()
         run += 1; writing = first; finished = false
-        let mine = run, p = Process(), out = Pipe()
+        let mine = run
+        #if os(macOS)
+        let p = Process(), out = Pipe()
         p.executableURL = Helper.program
         p.arguments = [song.url.path, "speakers", String(first * 1536)]
         p.standardOutput = out
@@ -91,15 +119,23 @@ final class SceneFeed {
                 guard let scene = take(Int(head[4]) * 5 + SceneFeed.bars), take(size) != nil else { break }    // the sound itself comes from the Mac's own player
                 let i = (samples + size / 12) / 1536
                 samples += size / 6
-                guard let self else { return }
-                self.lock.lock()
-                let current = self.run == mine
-                if current { self.scenes[i] = scene; self.writing = i }
-                self.lock.unlock()
-                if !current { return }
+                guard let self, self.keep(scene, i, mine) else { return }
             }
-            if let self { self.lock.lock(); if self.run == mine { self.finished = true }; self.lock.unlock() }
+            self?.done(mine)
         }
+        #else
+        lock.unlock()
+        let path = song.url.path
+        var samples = first * 1536
+        Thread.detachNewThread { [weak self] in
+            NativeDecoder.scenes(path, from: first * 1536) { head in
+                let size = Int(head[0]) | Int(head[1]) << 8 | Int(head[2]) << 16 | Int(head[3]) << 24, i = (samples + size / 12) / 1536
+                samples += size / 6
+                return self?.keep(Array(head[5...]), i, mine) ?? false
+            }
+            self?.done(mine)
+        }
+        #endif
     }
 
     private func around(_ time: Double) -> ([UInt8], [UInt8], Double)? {

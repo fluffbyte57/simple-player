@@ -7,7 +7,21 @@ struct Playlist: Identifiable, Hashable {
     var id: String { url.path }
     var name: String { url.deletingPathExtension().lastPathComponent }
 
+    #if os(macOS)
     static let folder = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent("Playlists")
+    #else
+    static let music = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].plain
+    static let folder = music.appendingPathComponent("Playlists")
+    #endif
+
+    // On the iPhone the app's folder moves with every update, so songs are written relative to the playlist
+    private func written(_ path: String) -> String {
+        #if os(iOS)
+        let root = Playlist.music.path + "/"
+        if path.hasPrefix(root) { return "../" + path.dropFirst(root.count) }
+        #endif
+        return path
+    }
 
     static func loadAll(_ folder: URL = folder) -> [Playlist] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -20,7 +34,7 @@ struct Playlist: Identifiable, Hashable {
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
-            let path = line.contains("://") ? line : URL(fileURLWithPath: line, relativeTo: url.deletingLastPathComponent()).standardizedFileURL.path
+            let path = line.contains("://") ? line : URL(fileURLWithPath: line, relativeTo: url.deletingLastPathComponent()).standardizedFileURL.plain.path
             if seen.insert(path).inserted { p.songs.append(path) }
         }
         return p
@@ -28,6 +42,6 @@ struct Playlist: Identifiable, Hashable {
 
     func save() throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try ((["#EXTM3U"] + songs).joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        try ((["#EXTM3U"] + songs.map(written)).joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 }

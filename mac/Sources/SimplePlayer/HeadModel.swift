@@ -33,13 +33,13 @@ enum HeadModel {
 
     private static func p(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { [x, y, z] }
 
-    static func color(_ c: Int) -> NSColor { NSColor(srgbRed: CGFloat(c >> 16 & 255) / 255, green: CGFloat(c >> 8 & 255) / 255, blue: CGFloat(c & 255) / 255, alpha: 1) }
+    static func color(_ c: Int) -> PlatformColor { PlatformColor(red: CGFloat(c >> 16 & 255) / 255, green: CGFloat(c >> 8 & 255) / 255, blue: CGFloat(c & 255) / 255, alpha: 1) }
 
     private static func paint(_ c: Int, _ gloss: Double) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .blinn
         m.diffuse.contents = color(c)
-        m.specular.contents = NSColor(white: gloss * 0.67, alpha: 1)
+        m.specular.contents = PlatformColor(white: gloss * 0.67, alpha: 1)
         m.shininess = 0.1 + gloss * 0.6
         m.isDoubleSided = true
         return m

@@ -1,0 +1,44 @@
+name: iPhone app
+on:
+  push: { branches: [ios], paths: [ios/**, mac/Sources/**, mac/test-sounds.sh, src/**, lib/**, .github/workflows/ios.yml] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  install-file:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: bash ios/build.sh && ls -la ios/build ios/build/SimplePlayer.app && file ios/build/SimplePlayer.app/SimplePlayer ios/build/SimplePlayer.app/Frameworks/decoder.framework/decoder && otool -L ios/build/SimplePlayer.app/Frameworks/decoder.framework/decoder
+      - uses: actions/upload-artifact@v4
+        with: { name: SimplePlayer-iphone, path: ios/build/SimplePlayer.ipa }
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: bash ios/build.sh simulator
+      - run: bash mac/test-sounds.sh
+      - name: Test on a simulated iPhone
+        run: |
+          ID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone 1[5-9]( Pro)?$"))] | last | .udid')
+          xcrun simctl list devices available | grep "$ID"; xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null
+          xcrun simctl install "$ID" ios/build/SimplePlayer.app
+          DATA=$(xcrun simctl get_app_container "$ID" io.github.simple-player.ios data); mkdir -p "$DATA/Documents"; cp /tmp/songs/* "$DATA/Documents/"
+          xcrun simctl launch --console-pty "$ID" io.github.simple-player.ios --selftest > /tmp/test.txt 2>&1 & 
+          DONE=""
+          for i in $(seq 400); do
+            N=$(grep -a 'TEST SHOT' /tmp/test.txt | tail -1 | tr -d '\r' | awk '{print $3}') || true
+            if [ -n "$N" ] && [ "$N" != "$DONE" ]; then sleep 1.2; xcrun simctl io "$ID" screenshot "/tmp/$N.png" > /dev/null 2>&1; DONE="$N"; fi
+            grep -qaE 'ALL PASSED|[0-9] FAILED' /tmp/test.txt && break; sleep 0.4
+          done
+          grep -a TEST /tmp/test.txt || true; echo ---; grep -av TEST /tmp/test.txt | head -40 || true
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head; for f in ~/Library/Logs/DiagnosticReports/SimplePlayer*; do [ -f "$f" ] && head -c 3500 "$f"; done
+          grep -qa 'ALL PASSED' /tmp/test.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-pictures, path: "/tmp/[0-9]-*.png", if-no-files-found: ignore }

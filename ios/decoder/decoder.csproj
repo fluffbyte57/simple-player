@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Atmos code as a library the iPhone app loads. Shares its code with Windows and Mac in ../../src. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>decoder</AssemblyName>
+    <RootNamespace>SimplePlayer</RootNamespace>
+    <DefineConstants>$(DefineConstants);MAC</DefineConstants>
+    <PublishAot>true</PublishAot>
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <NativeLib>Shared</NativeLib>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>disable</Nullable>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Exports.cs" />
+    <Compile Include="../../src/Core.cs;../../src/Decoder.cs;../../src/DolbyFrames.cs;../../src/Ears.cs" />
+    <Reference Include="Cavern"><HintPath>../../lib/Cavern.dll</HintPath></Reference>
+    <Reference Include="Cavern.Format"><HintPath>../../lib/Cavern.Format.dll</HintPath></Reference>
+    <TrimmerRootAssembly Include="Cavern" />
+    <TrimmerRootAssembly Include="Cavern.Format" />
+  </ItemGroup>
+</Project>

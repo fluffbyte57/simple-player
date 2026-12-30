@@ -21,11 +21,11 @@ struct FancyView: View {
 
     var body: some View {
         ZStack {
-            RadialGradient(colors: [Color(nsColor: HeadModel.color(0x262A33)), Color(nsColor: HeadModel.color(0x0E0F12))], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 1100)
+            RadialGradient(colors: [Color(0x262A33), Color(0x0E0F12)], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 1100)
             RoomView(model: player.room, fancy: true)
             VStack {
                 HStack(alignment: .top, spacing: 16) {
-                    if let c = player.cover { Image(nsImage: c).resizable().aspectRatio(contentMode: .fill).frame(width: 76, height: 76).clipShape(RoundedRectangle(cornerRadius: 6)) }
+                    if let c = player.cover { Image(picture: c).resizable().aspectRatio(contentMode: .fill).frame(width: 76, height: 76).clipShape(RoundedRectangle(cornerRadius: 6)) }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(player.current?.title ?? "").font(.system(size: 24, weight: .semibold)).lineLimit(1)
                         Text(player.problem ?? player.current.map { $0.album.isEmpty ? $0.artist : "\($0.artist)  ·  \($0.album)" } ?? "").font(.system(size: 15)).foregroundColor(.secondary).lineLimit(1)

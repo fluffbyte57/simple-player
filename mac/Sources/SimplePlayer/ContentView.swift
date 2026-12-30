@@ -1,7 +1,5 @@
 import SwiftUI
 
-extension Color { static let accent = Color(red: 0.93, green: 0.7, blue: 0.3) }
-
 struct ContentView: View {
     @EnvironmentObject var player: Player
     @AppStorage("lyrics") private var showLyrics = true
@@ -166,27 +164,7 @@ struct ContentView: View {
             if roomOn { RoomView(model: player.room, fancy: false).frame(height: words ? 260 : nil).frame(maxHeight: words ? 260 : .infinity) }
             if roomOn && words { Divider() }
             if words { LyricsView() }
-        }.background(Color(nsColor: HeadModel.color(0x17191D)))
-    }
-}
-
-struct LyricsView: View {
-    @EnvironmentObject var player: Player
-    var body: some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(player.lyrics ?? []) { l in
-                        Text(l.text.isEmpty ? "♪" : l.text).font(.system(size: 15))
-                            .foregroundColor(l.id == player.lyricIndex ? .accent : l.time == nil ? .primary : .secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            .onTapGesture { if let t = l.time { player.seek(t) } }.id(l.id)
-                    }
-                }.padding(18)
-            }
-            .onChange(of: player.lyricIndex) { i in if i >= 0 { withAnimation(.easeOut(duration: 0.25)) { scroll.scrollTo(i, anchor: .center) } } }
-            .onChange(of: player.current) { _ in scroll.scrollTo(0, anchor: .top) }
-        }
+        }.background(Color(0x17191D))
     }
 }
 
@@ -222,7 +200,7 @@ struct BottomBar: View {
     var body: some View {
         HStack(spacing: 14) {
             Group {
-                if let c = player.cover { Image(nsImage: c).resizable().aspectRatio(contentMode: .fill) } else { Image(systemName: "music.note").font(.system(size: 26)).foregroundColor(.secondary) }
+                if let c = player.cover { Image(picture: c).resizable().aspectRatio(contentMode: .fill) } else { Image(systemName: "music.note").font(.system(size: 26)).foregroundColor(.secondary) }
             }.frame(width: 84, height: 84).background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 4)).accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -263,7 +241,7 @@ struct BottomBar: View {
                     Button("Lyrics") { showLyrics.toggle() }.buttonStyle(.plain).foregroundColor(showLyrics ? .accent : .secondary).opacity(player.lyrics == nil ? 0 : 1).disabled(player.lyrics == nil)
                 }
             }.frame(width: 210)
-        }.padding(.horizontal, 14).padding(.vertical, 10).background(Color(nsColor: HeadModel.color(0x1E2126)))
+        }.padding(.horizontal, 14).padding(.vertical, 10).background(Color(0x1E2126))
     }
 
     private func chip(_ text: String, _ good: Bool) -> some View {

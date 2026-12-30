@@ -1,0 +1,137 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SongList: View {
+    @EnvironmentObject var player: Player
+    let list: Playlist?                             // nil = all songs
+    @State private var search = ""
+    @State private var picking = false
+    @State private var naming: Song?
+    @State private var name = ""
+    @State private var removing: Song?
+
+    private var live: Playlist? { list.flatMap { l in player.playlists.first { $0.id == l.id } } }
+
+    private var songs: [Song] {
+        var all: [Song]
+        if let live { all = live.songs.compactMap { player.library[$0] } } else {
+            all = player.library.values.sorted {
+                for (a, b) in [($0.artist, $1.artist), ($0.album, $1.album)] { let c = a.localizedStandardCompare(b); if c != .orderedSame { return c == .orderedAscending } }
+                return $0.trackNo != $1.trackNo ? $0.trackNo < $1.trackNo : $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+        }
+        for word in search.split(separator: " ") { all = all.filter { s in [s.title, s.artist, s.album].contains { $0.localizedStandardContains(word) } } }
+        return all
+    }
+
+    var body: some View {
+        let shown = songs
+        List {
+            ForEach(shown) { s in
+                Button { player.start(s, from: shown) } label: { row(s) }.listRowBackground(Color.clear)
+                    .contextMenu { menu(s) }
+                    .swipeActions(edge: .trailing) {
+                        if let live { Button("Remove") { player.update(live) { $0.songs.removeAll { $0 == s.id } } }.tint(.red) }
+                    }
+            }
+            .onMove(perform: list == nil || !search.isEmpty ? nil : { from, to in move(shown, from, to) })
+        }
+        .listStyle(.plain)
+        .background(Color(0x17191D))
+        .scrollContentBackground(.hidden)
+        .searchable(text: $search, prompt: "Search")
+        .navigationTitle(list?.name ?? "Songs")
+        .toolbar {
+            if list == nil { Button { picking = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add music") } else { EditButton() }
+        }
+        .refreshable { await player.refresh() }
+        .overlay { if shown.isEmpty { empty } }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .folder, .mpeg4Movie, .data], allowsMultipleSelection: true) { r in
+            if case .success(let urls) = r { Task { await player.bringIn(urls) } }
+        }
+        .alert("New playlist", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                let n = name.trimmingCharacters(in: .whitespaces)
+                if let p = player.problem(withName: n) { player.notice = p } else if let s = naming { _ = player.create(n, [s]) }
+                name = ""
+            }
+        }
+        .confirmationDialog("Delete \"\(removing?.title ?? "")\" from this iPhone?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Delete song", role: .destructive) { if let s = removing { player.deleteSong(s) } }
+        } message: { Text("This can't be undone.") }
+    }
+
+    private func row(_ s: Song) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.title).foregroundColor(s == player.current ? .accent : .primary)
+                Text(s.artist).font(.subheadline).foregroundColor(.secondary)
+            }.lineLimit(1)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(s.atmos == true ? "Atmos" : s.hiRes ? "Hi-Res" : s.losslessText).foregroundColor(s.atmos == true || s.lossless ? .accent : .secondary)
+                Text(s.timeText).foregroundColor(.secondary)
+            }.font(.caption)
+        }.contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func menu(_ s: Song) -> some View {
+        Section(s.fullQualityText) {
+            Menu("Add to playlist") {
+                ForEach(player.playlists.filter { $0.id != list?.id }) { p in Button(p.name) { player.add([s], to: p) } }
+                Button("New playlist...") { naming = s }
+            }
+            if let live { Button("Remove from playlist") { player.update(live) { $0.songs.removeAll { $0 == s.id } } } } else { Button("Delete from iPhone", role: .destructive) { removing = s } }
+        }
+    }
+
+    @ViewBuilder private var empty: some View {
+        VStack(spacing: 14) {
+            if player.scanning { ProgressView(); Text("Reading your music...") } else if !search.isEmpty { Text("No songs match your search.") } else if list != nil {
+                Text("This playlist is empty.\nHold a song in Songs to add it.")
+            } else {
+                Text("No music yet").font(.title3.weight(.semibold)).foregroundColor(.primary)
+                Text("Copy songs into the Simple Player folder from your computer, or add them from the Files app.")
+                Button("Add music") { picking = true }.buttonStyle(.borderedProminent).foregroundColor(.black)
+            }
+        }.multilineTextAlignment(.center).foregroundColor(.secondary).padding(40)
+    }
+
+    private func move(_ shown: [Song], _ from: IndexSet, _ to: Int) {
+        guard let live else { return }
+        var ids = shown.map(\.id)
+        ids.move(fromOffsets: from, toOffset: to)
+        player.update(live) { p in let missing = p.songs.filter { !ids.contains($0) }; p.songs = ids + missing }
+    }
+}
+
+struct Playlists: View {
+    @EnvironmentObject var player: Player
+    @State private var asking = false
+    @State private var renaming: Playlist?
+    @State private var name = ""
+
+    var body: some View {
+        List {
+            ForEach(player.playlists) { p in
+                NavigationLink(value: p) { Label(p.name, systemImage: "music.note.list") }.listRowBackground(Color.clear)
+                    .contextMenu { Button("Rename") { name = p.name; renaming = p } }
+                    .swipeActions { Button("Delete", role: .destructive) { player.delete(p) } }
+            }
+        }
+        .listStyle(.plain).background(Color(0x17191D)).scrollContentBackground(.hidden)
+        .navigationTitle("Playlists")
+        .navigationDestination(for: Playlist.self) { SongList(list: $0) }
+        .toolbar { Button { name = ""; asking = true } label: { Image(systemName: "plus") }.accessibilityLabel("New playlist") }
+        .overlay { if player.playlists.isEmpty { Text("No playlists yet.\nTap + to make one.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
+        .alert("New playlist", isPresented: $asking) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Save") { save(nil) } }
+        .alert("Rename playlist", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { p in TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Save") { save(p) } }
+    }
+
+    private func save(_ p: Playlist?) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if let wrong = player.problem(withName: n, renaming: p) { player.notice = wrong } else if let p { _ = player.rename(p, to: n) } else { _ = player.create(n, []) }
+    }
+}

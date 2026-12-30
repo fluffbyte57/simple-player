@@ -1,7 +1,7 @@
-import AppKit
 import AVFoundation
 import Combine
 import MediaPlayer
+import SwiftUI
 
 @MainActor
 final class Player: ObservableObject {
@@ -15,7 +15,7 @@ final class Player: ObservableObject {
     @Published private(set) var current: Song?
     @Published private(set) var playing = false
     @Published private(set) var problem: String?
-    @Published private(set) var cover: NSImage?
+    @Published private(set) var cover: PlatformImage?
     @Published private(set) var lyrics: [LyricLine]?
     @Published private(set) var lyricIndex = -1
     @Published private(set) var length = 0.0
@@ -36,9 +36,13 @@ final class Player: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
+        #if os(macOS)
         let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0]
         let saved = d.string(forKey: "folder").map { URL(fileURLWithPath: $0) }
         folder = saved.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } ?? music
+        #else
+        folder = Playlist.music
+        #endif
         if d.object(forKey: "volume") != nil { volume = d.double(forKey: "volume") }
         shuffle = d.bool(forKey: "shuffle")
         repeats = Repeat(rawValue: d.integer(forKey: "repeat")) ?? .off
@@ -58,6 +62,9 @@ final class Player: ObservableObject {
         }
         Output.whenChanged { [weak self] in MainActor.assumeIsolated { self?.headphones = Output.onHeadphones() } }
         mediaKeys()
+        #if os(iOS)
+        phoneSetup()
+        #endif
     }
 
     // MARK: Library
@@ -71,6 +78,7 @@ final class Player: ObservableObject {
         scanning = false
     }
 
+    #if os(macOS)
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -83,6 +91,7 @@ final class Player: ObservableObject {
         library = [:]
         Task { await scan() }
     }
+    #endif
 
     // MARK: Playlists
 
@@ -116,10 +125,21 @@ final class Player: ObservableObject {
         return playlists.first { $0.url.path == url.path }
     }
     func delete(_ p: Playlist) {
-        do { try FileManager.default.trashItem(at: p.url, resultingItemURL: nil) } catch { alert("Couldn't delete the playlist.", error.localizedDescription) }
+        do {
+            #if os(macOS)
+            try FileManager.default.trashItem(at: p.url, resultingItemURL: nil)
+            #else
+            try FileManager.default.removeItem(at: p.url)
+            #endif
+        } catch { alert("Couldn't delete the playlist.", error.localizedDescription) }
         playlists = Playlist.loadAll()
     }
+    #if os(macOS)
     private func alert(_ title: String, _ text: String) { let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal() }
+    #else
+    @Published var notice: String?
+    private func alert(_ title: String, _ text: String) { notice = title + " " + text }
+    #endif
 
     // MARK: Playback
 
@@ -161,7 +181,7 @@ final class Player: ObservableObject {
         problem = nil; position = 0; length = song.duration; lyricIndex = -1
         lyrics = Lyrics.forSong(song.url)
         feed?.stop()
-        feed = song.atmos == true ? SceneFeed(song) : nil
+        feed = song.atmos == true && roomShown ? SceneFeed(song) : nil
 
         let item = AVPlayerItem(url: song.url)
         item.allowedAudioSpatializationFormats = .multichannel      // Atmos and surround in 3D; normal stereo stays untouched
@@ -207,6 +227,19 @@ final class Player: ObservableObject {
     #endif
 
     // MARK: 3D room
+
+    // Unpacking the sounds takes some power, so the iPhone only does it while a room is on screen.
+    #if os(macOS)
+    let roomShown = true
+    #else
+    var roomShown = false {
+        didSet {
+            guard roomShown != oldValue else { return }
+            feed?.stop(); feed = nil
+            if roomShown, let c = current, c.atmos == true { feed = SceneFeed(c); feed?.seek(av.currentTime().seconds) }
+        }
+    }
+    #endif
 
     var canRoom: Bool { current?.atmos == true && headphones }
 

@@ -9,7 +9,7 @@ final class RoomModel {
 
     var now: () -> [SoundSpot]? = { nil }
     var spectrum: () -> [Double]? = { nil }
-    var cover: NSImage?
+    var cover: PlatformImage?
     var yaw = startYaw, pitch = startPitch, sway = 0.0
     var spots: [SoundSpot] = [], shown: [Double] = [], bars: [Double] = [], caps: [Double] = []
     var thump = 0.0
@@ -45,7 +45,7 @@ struct RoomFrame {
     static let names = ["Music", "Voice", "Bass", "Drums", "Cymbals", "Ambience"]
     static let tones = [0x5FD39B, 0xFFD45E, 0xA98BFF, 0xFF6F6F, 0x5CC8F2, 0xB4BCCB].map(tone)
     static let around = tone(0xEDB24C), above = tone(0x74C0F0), muted = tone(0xA0A5AE), ink = Color(red: 0.08, green: 0.09, blue: 0.1).opacity(0.92)
-    static func tone(_ c: Int) -> Color { Color(nsColor: HeadModel.color(c)) }
+    static func tone(_ c: Int) -> Color { Color(c) }
     static let icons: [Path] = IconShapes.all.map { shape in
         Path { p in for f in shape { for i in stride(from: 0, to: f.count, by: 2) { let q = CGPoint(x: f[i], y: f[i + 1]); if i == 0 { p.move(to: q) } else { p.addLine(to: q) } }; p.closeSubpath() } }
     }
@@ -75,7 +75,8 @@ struct RoomFrame {
     func at(_ x: Double, _ y: Double, _ z: Double) -> CGPoint { project(x, y, z).p }
     var turn: SCNMatrix4 {
         let c = cos(angle), s = sin(angle), cp = cos(m.pitch), sp = sin(m.pitch)
-        return SCNMatrix4(m11: c, m12: s * sp, m13: -s * cp, m14: 0, m21: 0, m22: cp, m23: sp, m24: 0, m31: s, m32: -c * sp, m33: c * cp, m34: 0, m41: 0, m42: 0, m43: 0, m44: 1)
+        let n = [c, s * sp, -s * cp, 0, cp, sp, s, -c * sp, c * cp].map { SCNFloat($0) }
+        return SCNMatrix4(m11: n[0], m12: n[1], m13: n[2], m14: 0, m21: n[3], m22: n[4], m23: n[5], m24: 0, m31: n[6], m32: n[7], m33: n[8], m34: 0, m41: 0, m42: 0, m43: 0, m44: 1)
     }
     // Turned round to your side of the room, the cover would block the view
     var stageOpacity: Double { max(0.12, min(1, (project(0, 0, RoomModel.coverZ).depth - RoomModel.away) * 2)) }
@@ -180,6 +181,7 @@ struct RoomFrame {
             c.fill(oval(CGPoint(x: 112, y: y), 4, 4), with: .color(RoomFrame.above)); label(c, "Above you", CGPoint(x: 121, y: y), .leading)
             return
         }
+        if size.width < 700 || size.height < 480 { return }  // no room for it on a phone
         var y = Double(size.height) / 2 - 90
         for k in [1, 3, 4, 2, 0, 5] {
             let p = CGPoint(x: 41, y: y)
@@ -193,17 +195,32 @@ struct RoomFrame {
 }
 
 // A see-through SceneKit view with the same viewpoint as everything drawn flat.
-struct SolidView: NSViewRepresentable {
+#if os(macOS)
+typealias PlatformView = NSViewRepresentable
+#else
+typealias PlatformView = UIViewRepresentable
+#endif
+
+struct SolidView: PlatformView {
+    // Touches and clicks go through to the room behind it
+    #if os(macOS)
     final class Pass: SCNView { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
+    func makeNSView(context: Context) -> Pass { make() }
+    func updateNSView(_ v: Pass, context: Context) { update(v) }
+    #else
+    final class Pass: SCNView { override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil } }
+    func makeUIView(context: Context) -> Pass { make() }
+    func updateUIView(_ v: Pass, context: Context) { update(v) }
+    #endif
     let frame: RoomFrame, side: Double, album: Bool
 
-    func makeNSView(context: Context) -> Pass {
+    private func make() -> Pass {
         let v = Pass(frame: .zero), scene = SCNScene(), camera = SCNNode(), content = SCNNode()
         v.backgroundColor = .clear
         v.antialiasingMode = .multisampling4X
         camera.camera = SCNCamera()
         camera.camera!.zNear = 1; camera.camera!.zFar = 20
-        camera.position = SCNVector3(0, 0, RoomModel.away)
+        camera.position = SCNVector3(0.0, 0.0, RoomModel.away)
         content.name = "content"
         func light(_ type: SCNLight.LightType, _ level: Double, _ from: SCNVector3 = SCNVector3Zero) {
             let n = SCNNode(); n.light = SCNLight(); n.light!.type = type; n.light!.intensity = level
@@ -226,7 +243,7 @@ struct SolidView: NSViewRepresentable {
         return v
     }
 
-    func updateNSView(_ v: Pass, context: Context) {
+    private func update(_ v: Pass) {
         SCNTransaction.begin(); SCNTransaction.disableActions = true
         v.pointOfView?.camera?.fieldOfView = 2 * atan(side / 2 / frame.scale / RoomModel.away) * 180 / .pi
         v.scene?.rootNode.childNode(withName: "content", recursively: false)?.transform = frame.turn

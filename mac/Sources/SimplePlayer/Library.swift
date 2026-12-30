@@ -1,5 +1,5 @@
-import AppKit
 import AVFoundation
+import SwiftUI
 
 // Finds songs and reads their tags and quality.
 enum Library {
@@ -24,7 +24,7 @@ enum Library {
 
     static func find(_ folder: URL) -> [URL] {
         guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
-        return all.compactMap { $0 as? URL }.filter { extensions.contains($0.pathExtension.lowercased()) }.map { $0.standardizedFileURL }
+        return all.compactMap { $0 as? URL }.filter { extensions.contains($0.pathExtension.lowercased()) }.map(\.plain)
     }
 
     static func read(_ url: URL, _ quality: Song?) async -> Song {
@@ -66,12 +66,12 @@ enum Library {
         return 0
     }
 
-    static func cover(_ url: URL) async -> NSImage? {
-        if url.pathExtension.lowercased() == "flac" { return Flac.read(url)?.picture.flatMap(NSImage.init(data:)) }
+    static func cover(_ url: URL) async -> PlatformImage? {
+        if url.pathExtension.lowercased() == "flac" { return Flac.read(url)?.picture.flatMap(PlatformImage.init(data:)) }
         guard let tags = try? await AVURLAsset(url: url).load(.commonMetadata),
               let item = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: .commonIdentifierArtwork).first,
               let data = try? await item.load(.dataValue) else { return nil }
-        return NSImage(data: data)
+        return PlatformImage(data: data)
     }
 }
 

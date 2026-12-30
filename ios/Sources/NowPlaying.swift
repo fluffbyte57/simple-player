@@ -1,0 +1,135 @@
+import AVKit
+import SwiftUI
+
+struct NowPlaying: View {
+    enum Page: String, CaseIterable { case cover = "Cover", lyrics = "Lyrics", room = "3D room" }
+    @EnvironmentObject var player: Player
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("page") private var page = Page.cover
+    @State private var fancy = false
+
+    // Only what this song has; the choice itself is remembered for songs that have it
+    private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
+    private var now: Page { pages.contains(page) ? page : .cover }
+
+    var body: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width > geo.size.height
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 18))
+            VStack(spacing: 10) {
+                HStack {
+                    Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Close player")
+                    Spacer()
+                    if pages.count > 1 { Picker("Show", selection: Binding(get: { now }, set: { page = $0 })) { ForEach(pages, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented).frame(maxWidth: 260) }
+                    Spacer()
+                    RouteButton().frame(width: 44, height: 44)
+                }
+                layout {
+                    Group {
+                        switch now {
+                        case .cover: Cover(corner: 12).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        case .lyrics: LyricsView(size: 22)
+                        case .room: RoomView(model: player.room, fancy: false).onAppear { player.roomShown = true }.onDisappear { if !fancy { player.roomShown = false } }
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    controls.frame(maxWidth: wide ? geo.size.width * 0.46 : .infinity)
+                }
+            }.padding(.horizontal, 20).padding(.bottom, 14)
+        }
+        .foregroundColor(.primary)
+        .background(Color(0x17191D).ignoresSafeArea())
+        .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else { page = Page(rawValue: p) ?? .cover } } }
+        #endif
+    }
+
+    private var controls: some View {
+        VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(player.current?.title ?? "").font(.title2.weight(.semibold)).lineLimit(2)
+                Text(player.problem ?? player.current.map { $0.album.isEmpty ? $0.artist : "\($0.artist)  ·  \($0.album)" } ?? "").foregroundColor(player.problem == nil ? .secondary : .accent).lineLimit(2)
+                if let s = player.current {
+                    HStack(spacing: 6) { chip(s.lossless ? s.losslessText : s.unreadable ? "Lossless: unknown" : "Not lossless", s.lossless); if s.atmos == true { chip("Dolby Atmos", true) } }.padding(.top, 4)
+                    Text(s.fullQualityText).font(.caption).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 2) {
+                Slider(value: $player.position, in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }.accessibilityLabel("Position in song")
+                HStack { Text(Song.time(player.position)); Spacer(); Text(Song.time(player.length)) }.font(.caption.monospacedDigit()).foregroundColor(.secondary)
+            }
+            HStack {
+                button("shuffle", player.shuffle ? "Shuffle: on" : "Shuffle: off", 20, player.shuffle ? .accent : .secondary) { player.shuffle.toggle() }
+                Spacer(); button("backward.fill", "Previous", 28) { player.previous() }
+                Spacer(); button(player.playing ? "pause.circle.fill" : "play.circle.fill", player.playing ? "Pause" : "Play", 64) { player.toggle() }
+                Spacer(); button("forward.fill", "Next", 28) { player.step(1) }
+                Spacer(); button(player.repeats == .one ? "repeat.1" : "repeat", ["Repeat: off", "Repeat: all", "Repeat: this song"][player.repeats.rawValue], 20, player.repeats == .off ? .secondary : .accent) { player.repeats = Player.Repeat(rawValue: (player.repeats.rawValue + 1) % 3)! }
+            }
+            if player.canRoom { Button { fancy = true } label: { Label("Fancy Atmos", systemImage: "sparkles") }.foregroundColor(.accent).frame(minHeight: 36) }
+        }
+    }
+
+    private func chip(_ text: String, _ good: Bool) -> some View {
+        Text(text).font(.caption).foregroundColor(good ? .accent : .secondary).padding(.horizontal, 7).padding(.vertical, 2).overlay(RoundedRectangle(cornerRadius: 4).stroke(good ? Color.accent : Color.secondary.opacity(0.5)))
+    }
+    private func button(_ icon: String, _ name: String, _ size: CGFloat, _ color: Color = .primary, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: size)).frame(minWidth: 44, minHeight: 44) }.foregroundColor(color).accessibilityLabel(name)
+    }
+}
+
+// The AirPlay and headphones picker
+struct RouteButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = .label; v.activeTintColor = HeadModel.color(0xEDB24C); return v }
+    func updateUIView(_ v: AVRoutePickerView, context: Context) {}
+}
+
+// Fancy Atmos on a phone. Turn the phone sideways for the big view.
+struct PhoneFancy: View {
+    let keepRoom: Bool                              // the small room is still open underneath
+    @EnvironmentObject var player: Player
+    @Environment(\.dismiss) private var dismiss
+    @State private var buttons = true
+    @State private var touched = Date()
+    private let clock = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        GeometryReader { geo in
+            let small = geo.size.height < 480
+            ZStack {
+                RadialGradient(colors: [Color(0x262A33), Color(0x0E0F12)], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: max(geo.size.width, geo.size.height) * 0.7).ignoresSafeArea()
+                RoomView(model: player.room, fancy: true).ignoresSafeArea()
+                VStack {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(player.current?.title ?? "").font(small ? .headline : .title2.weight(.semibold))
+                            Text(player.current?.artist ?? "").font(.subheadline).foregroundColor(.secondary)
+                        }.lineLimit(1)
+                        Spacer()
+                        if buttons { Button { dismiss() } label: { Image(systemName: "xmark").font(.title3.weight(.semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Close Fancy Atmos") }
+                    }
+                    Spacer()
+                    Text(line).font(.system(size: small ? 18 : 24, weight: .semibold)).multilineTextAlignment(.center).shadow(color: .black, radius: 6).padding(.bottom, small ? 26 : 90)
+                    if buttons {
+                        HStack(spacing: 40) {
+                            Button { player.previous() } label: { Image(systemName: "backward.fill").font(.title2).frame(width: 50, height: 50) }.accessibilityLabel("Previous")
+                            Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.largeTitle).frame(width: 60, height: 50) }.accessibilityLabel(player.playing ? "Pause" : "Play")
+                            Button { player.step(1) } label: { Image(systemName: "forward.fill").font(.title2).frame(width: 50, height: 50) }.accessibilityLabel("Next")
+                        }.padding(.horizontal, 24).background(.ultraThinMaterial, in: Capsule())
+                    }
+                }.padding(18)
+            }
+        }
+        .foregroundColor(.primary)
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touched = Date(); if !buttons { withAnimation { buttons = true } } })
+        .onReceive(clock) { _ in if buttons && Date().timeIntervalSince(touched) > 3 { withAnimation(.easeIn(duration: 0.5)) { buttons = false } } }
+        .statusBarHidden(!buttons).persistentSystemOverlays(buttons ? .automatic : .hidden)
+        .onAppear { player.roomShown = true; UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { player.roomShown = keepRoom; UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    private var line: String {
+        guard player.current?.atmos == true else { return "This song isn't in Dolby Atmos" }
+        guard player.singing, let l = player.lyrics else { return "" }
+        return l[player.lyricIndex].text
+    }
+}

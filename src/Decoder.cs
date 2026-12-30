@@ -26,15 +26,14 @@ namespace SimplePlayer
 
         internal static int Main(string[] args)
         {
-            try { Run(args[0], args[1] == "headphones", long.Parse(args[2])); return 0; }
+            try { using (Stream output = Console.OpenStandardOutput()) Run(args[0], args[1] == "headphones", long.Parse(args[2]), output); return 0; }
             catch (IOException e) { Console.Error.WriteLine(e.Message); return 2; }      // also: the player closed the pipe
             catch (Exception e) { Console.Error.WriteLine(e.GetType().Name + ": " + e.Message); return 1; }
         }
 
-        static void Run(string path, bool headphones, long start)
+        internal static void Run(string path, bool headphones, long start, Stream output)
         {
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (Stream output = Console.OpenStandardOutput())
             {
                 DolbyFrames frames = DolbyFrames.Read(file);
                 int size = frames.SamplesPerFrame, first = (int)Math.Min(start / size, frames.Offsets.Count);
