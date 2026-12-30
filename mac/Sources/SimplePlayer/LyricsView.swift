@@ -15,6 +15,7 @@ struct LyricsView: View {
                     }
                 }.padding(18)
             }
+            .onAppear { if player.lyricIndex >= 0 { DispatchQueue.main.async { scroll.scrollTo(player.lyricIndex, anchor: .center) } } }      // opened halfway through a song
             .onChange(of: player.lyricIndex) { i in if i >= 0 { withAnimation(.easeOut(duration: 0.25)) { scroll.scrollTo(i, anchor: .center) } } }
             .onChange(of: player.current) { _ in scroll.scrollTo(0, anchor: .top) }
         }

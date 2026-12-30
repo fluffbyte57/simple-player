@@ -31,7 +31,9 @@ final class Player: ObservableObject {
     @Published var fancy = false
     @Published var shuffle = false { didSet { buildQueue(); UserDefaults.standard.set(shuffle, forKey: "shuffle") } }
     @Published var repeats = Repeat.off { didSet { UserDefaults.standard.set(repeats.rawValue, forKey: "repeat") } }
-    @Published var volume = 0.7 { didSet { av.volume = Float(volume * volume); UserDefaults.standard.set(volume, forKey: "volume") } }     // squared sounds even to the ear
+    @Published var volume = 0.7 { didSet { setLoudness(); UserDefaults.standard.set(volume, forKey: "volume") } }
+    @Published var fade = 0.0 { didSet { fadeNow(av.currentTime().seconds); UserDefaults.standard.set(fade, forKey: "fade") } }     // seconds of fading out at the end of a song; 0 is off
+    private var fading = 1.0                                // how far the fade has got: 1 is full sound, 0 is silent
     var dragging = false                                    // the position slider is being held
 
     let av = AVPlayer()
@@ -60,8 +62,12 @@ final class Player: ObservableObject {
         if d.object(forKey: "volume") != nil { volume = d.double(forKey: "volume") }
         shuffle = d.bool(forKey: "shuffle")
         repeats = Repeat(rawValue: d.integer(forKey: "repeat")) ?? .off
-        av.volume = Float(volume * volume)
+        fade = d.double(forKey: "fade")
+        setLoudness()
         av.actionAtItemEnd = .pause
+        av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { if let self, self.fade > 0 || self.fading < 1 { self.fadeNow(t.seconds) } }
+        }
         room.now = { [weak self] in self?.soundsNow() }
         room.spectrum = { [weak self] in guard let self, let feed = self.feed else { return nil }; return feed.spectrum(self.av.currentTime().seconds) }
 
@@ -230,6 +236,7 @@ final class Player: ObservableObject {
         lastTick = 0
         current = song
         problem = nil; position = 0; length = song.duration; lyricIndex = -1
+        fading = 1; fadeNow(0); setLoudness()
         lyrics = Lyrics.forSong(song.url)
         feed?.stop()
         feed = song.atmos == true && roomShown ? SceneFeed(song) : nil
@@ -259,6 +266,18 @@ final class Player: ObservableObject {
         problem = FileManager.default.fileExists(atPath: current?.id ?? "") ? "Can't play this file. \(error?.localizedDescription ?? "")" : "The file isn't there any more."
         skipped += 1
         if movedOnItsOwn && skipped < queue.count { step(1, byHand: false) }     // don't let one bad file stop the music
+    }
+
+    private func setLoudness() { let v = volume * sin(fading * .pi / 2); av.volume = Float(v * v) }     // squared sounds even to the ear
+
+    // Quieter towards the end of a song, and a gentle start for the one that follows by itself.
+    private func fadeNow(_ t: Double) {
+        var level = 1.0
+        if fade > 0, length > fade * 2.5, t.isFinite {
+            level = max(0, min(1, (length - t) / fade))
+            if movedOnItsOwn { level = min(level, max(0, t / 1.2)) }
+        }
+        if level != fading { fading = level; setLoudness() }
     }
 
     func seek(_ seconds: Double) {

@@ -70,6 +70,12 @@ struct NowPlaying: View {
             HStack {
                 if player.canRoom { pill("Fancy Atmos", "sparkles", .accent) { fancy = true } }
                 Spacer()
+                Menu {
+                    Picker("Between songs", selection: $player.fade) {
+                        Text("No transition").tag(0.0); Text("Fade out, 3 seconds").tag(3.0); Text("Fade out, 6 seconds").tag(6.0); Text("Fade out, 10 seconds").tag(10.0)
+                    }
+                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
+                    .buttonStyle(.plain).glass(Circle()).accessibilityLabel("Transition between songs")
                 pill("Up Next", "list.bullet", .primary) { queue = true }
             }.glassGroup()
         }

@@ -57,7 +57,7 @@ enum PhoneTest {
                 check(t > 0.5 && p.problem == nil, "\(f) plays, at \(String(format: "%.2f", t)) s, cover \(p.cover != nil), lyrics \(p.lyrics?.count ?? 0)")
             }
             let s = songs.first { Lyrics.forSong($0.url) != nil }!
-            p.repeats = .one; p.start(s, from: songs); await wait(1); p.seek(3.2); await wait(0.7); check(p.lyricIndex >= 0, "seek and follow lyrics")
+            p.repeats = .one; p.start(s, from: songs); await wait(1); p.seek(3.2); await wait(0.7); check(p.lyricIndex == 1, "lyrics jump to the right line: \(p.lyricIndex)"); await wait(2); check(p.lyricIndex == 2, "and follow along: \(p.lyricIndex)")
             p.toggle(); await wait(0.4); check(!p.playing, "pause"); p.toggle(); await wait(0.6); check(p.playing, "resume")
             let list = p.create("Self test", Array(songs.prefix(3)))
             let text = (try? String(contentsOf: list.url, encoding: .utf8)) ?? ""
@@ -66,6 +66,12 @@ enum PhoneTest {
             @MainActor func total() -> Double { History.shared.all.filter { $0.title == long.title }.reduce(0) { $0 + $1.seconds } }
             let before = total(); p.repeats = .off; p.start(long, from: songs); await wait(4); p.seek(30); await wait(4); p.av.pause(); await wait(0.5)
             let counted = total() - before; check(counted > 6 && counted < 9, "8 seconds of listening with a jump in it counts as \(String(format: "%.1f", counted)) s")
+            // Fading out into the next song (50 second song)
+            p.volume = 0.5; p.fade = 6; p.start(long, from: songs); await wait(1); let full = p.av.volume
+            p.seek(47); await wait(0.8); let half = p.av.volume; await wait(1.5); let low = p.av.volume
+            check(abs(full - 0.25) < 0.01 && half < full * 0.75 && low < half * 0.5, "fade out: \(full), \(half), \(low)")
+            await wait(3.5); check(p.current != long && p.av.volume > 0.2, "the next song fades in: \(p.av.volume)")
+            p.seek(2); p.fade = 0; await wait(0.3); check(abs(p.av.volume - 0.25) < 0.01, "no transition means full sound"); p.volume = 0
             p.repeats = .off; p.repeats = .one; p.start(long, from: songs); p.playNext([songs[4]]); p.playLast([songs[1]])
             await shot("1-songs")
             NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
