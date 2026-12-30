@@ -33,6 +33,7 @@ extension Player {
         heard = { song, seconds in History.shared.hear(song, seconds) }
         turned = { History.shared.finish() }
         extraInfo = { LockArt.info(for: $0) }
+        roomChanged = { [weak self] in if let self { LockArt.prepare(self) } }
     }
 
     // Reading hundreds of songs takes a while on a phone, so what was read is kept for next time.

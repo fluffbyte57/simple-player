@@ -32,8 +32,7 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $open) { NowPlaying() }
         .onChange(of: player.current) { _ in
-            // Lock screen videos can only be made while the app is open, so the next few are made ahead
-            if UIApplication.shared.applicationState == .active, let c = player.current { LockArt.prepare([c] + player.upNext.prefix(2).map(\.song)) }
+            LockArt.prepare(player)                          // only possible while the app is open, so the next few are made ahead
         }
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         #if DEBUG
@@ -64,7 +63,7 @@ struct MiniPlayer: View {
         HStack(spacing: 12) {
             Button(action: open) {
                 HStack(spacing: 12) {
-                    Cover().frame(width: 46, height: 46)
+                    Cover(corner: 15).frame(width: 46, height: 46)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(player.current?.title ?? "").font(.subheadline.weight(.semibold)).foregroundColor(.primary)
                         Text(player.problem ?? player.current?.artist ?? "").font(.caption).foregroundColor(.secondary)
@@ -74,6 +73,6 @@ struct MiniPlayer: View {
             }.buttonStyle(.plain).accessibilityHint("Opens the player")
             Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title2).frame(width: 44, height: 44) }.accessibilityLabel(player.playing ? "Pause" : "Play")
             Button { player.step(1) } label: { Image(systemName: "forward.fill").font(.title3).frame(width: 44, height: 44) }.accessibilityLabel("Next")
-        }.foregroundColor(.primary).padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 6).background(Color(0x1E2126))
+        }.foregroundColor(.primary).padding(.leading, 9).padding(.trailing, 8).padding(.vertical, 7).glass(RoundedRectangle(cornerRadius: 24, style: .continuous)).padding(.horizontal, 12).padding(.bottom, 8)
     }
 }

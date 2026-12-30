@@ -8,7 +8,7 @@ import UIKit
 enum LockArt {
     private static let lock = NSLock()
     private static var made: [String: Any] = [:]            // the system wants the same object back for the same song
-    private static let work = DispatchQueue(label: "lock art", qos: .utility)
+    private static let work = DispatchQueue(label: "lock art", qos: .background)
     private static let folder: URL = {
         let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("lockart-2")
         try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
@@ -31,7 +31,17 @@ enum LockArt {
     }
 
     // Made ahead of time while the app is open, because iOS doesn't let apps make videos in the background.
-    static func prepare(_ songs: [Song]) { Task.detached(priority: .utility) { for s in songs { _ = await video(s) } } }
+    // They wait while a 3D room is on screen, so the visualizer gets all the power.
+    @MainActor private static var waiting: Task<Void, Never>?
+    @MainActor static func prepare(_ player: Player) {
+        waiting?.cancel()
+        guard let c = player.current, !player.roomShown, UIApplication.shared.applicationState == .active else { return }
+        let songs = [c] + player.upNext.prefix(2).map(\.song)
+        waiting = Task.detached(priority: .background) {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)      // let the new song settle in first
+            for s in songs where !Task.isCancelled { _ = await video(s) }
+        }
+    }
 
     static func still(_ song: Song, _ size: CGSize) async -> UIImage? {
         guard let cover = await Library.cover(song.url), let layers = Layers(cover, width: min(1290, max(600, Int(size.width)))) else { return nil }

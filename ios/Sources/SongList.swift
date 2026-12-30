@@ -107,7 +107,7 @@ struct SongList: View {
             } else {
                 Text("No music yet").font(.title3.weight(.semibold)).foregroundColor(.primary)
                 Text("Copy songs into the Simple Player folder from your computer, or add them from the Files app.")
-                Button("Add music") { picking = true }.buttonStyle(.borderedProminent).foregroundColor(.black)
+                Button { picking = true } label: { Text("Add music").font(.headline).foregroundColor(.accent).padding(.horizontal, 22).frame(height: 46).contentShape(Capsule()) }.buttonStyle(.plain).glass()
             }
         }.multilineTextAlignment(.center).foregroundColor(.secondary).padding(40)
     }

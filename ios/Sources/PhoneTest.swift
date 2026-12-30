@@ -3,6 +3,15 @@ import AVFoundation
 import SwiftUI
 
 // Used by the automatic build on a simulated iPhone. Not part of the released app.
+// Counts how evenly the screen is refreshed
+@MainActor
+final class Pace: NSObject {
+    private var link: CADisplayLink?, last = 0.0, count = 0, longest = 0.0, began = CACurrentMediaTime()
+    override init() { super.init(); link = CADisplayLink(target: self, selector: #selector(tick)); link?.add(to: .main, forMode: .common) }
+    @objc private func tick(_ l: CADisplayLink) { let t = CACurrentMediaTime(); if last > 0 { longest = max(longest, t - last) }; last = t; count += 1 }
+    func stop() -> (Int, Int) { link?.invalidate(); return (Int(Double(count) / (CACurrentMediaTime() - began)), Int(longest * 1000)) }
+}
+
 @MainActor
 enum PhoneTest {
     static let openPlayer = Notification.Name("test.open"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide")
@@ -54,7 +63,7 @@ enum PhoneTest {
             let text = (try? String(contentsOf: list.url, encoding: .utf8)) ?? ""
             check(Playlist.load(list.url)?.songs == songs.prefix(3).map(\.id) && text.contains("../01 alac.m4a") && !text.contains("/var/"), "playlist survives the app moving")
             let long = songs.first { $0.url.lastPathComponent.hasPrefix("11") }!
-            func total() -> Double { History.shared.all.filter { $0.title == long.title }.reduce(0) { $0 + $1.seconds } }
+            @MainActor func total() -> Double { History.shared.all.filter { $0.title == long.title }.reduce(0) { $0 + $1.seconds } }
             let before = total(); p.repeats = .off; p.start(long, from: songs); await wait(4); p.seek(30); await wait(4); p.av.pause(); await wait(0.5)
             let counted = total() - before; check(counted > 6 && counted < 9, "8 seconds of listening with a jump in it counts as \(String(format: "%.1f", counted)) s")
             p.repeats = .off; p.repeats = .one; p.start(long, from: songs); p.playNext([songs[4]]); p.playLast([songs[1]])
@@ -69,6 +78,7 @@ enum PhoneTest {
             NotificationCenter.default.post(name: show, object: "3D room"); await shot("5-room")
             NotificationCenter.default.post(name: show, object: "fancy"); await wait(1); await shot("6-fancy")
             check(p.room.shown.contains { $0 > 0.3 }, "3D room is running")
+            let pace = Pace(); await wait(5); let r = pace.stop(); say("smoothness while a song is unpacked: \(r.0) frames a second, longest pause \(r.1) ms")
             if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { say("rotate: \($0.localizedDescription)") } }
             await wait(2); await shot("7-fancy-wide")
             p.delete(list)

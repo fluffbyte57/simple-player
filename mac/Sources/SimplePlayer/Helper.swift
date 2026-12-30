@@ -54,6 +54,7 @@ final class SceneFeed {
     private let lock = NSLock()
     private var scenes: [Int: [UInt8]] = [:]
     private var run = 0, writing = 0, finished = false
+    var clock: () -> Double = { 0 }                         // where the music is, so unpacking doesn't race far ahead
     #if os(macOS)
     private var process: Process?
     #endif
@@ -127,14 +128,19 @@ final class SceneFeed {
         lock.unlock()
         let path = song.url.path
         var samples = first * 1536
-        Thread.detachNewThread { [weak self] in
+        let worker = Thread { [weak self] in
             NativeDecoder.scenes(path, from: first * 1536) { head in
                 let size = Int(head[0]) | Int(head[1]) << 8 | Int(head[2]) << 16 | Int(head[3]) << 24, i = (samples + size / 12) / 1536
                 samples += size / 6
-                return self?.keep(Array(head[5...]), i, mine) ?? false
+                guard let self, self.keep(Array(head[5...]), i, mine) else { return false }
+                // With 12 seconds in hand there's no hurry: leave the phone's power for what's on screen
+                if Double(i) * self.frame > self.clock() + 12 { usleep(12_000) }
+                return true
             }
             self?.done(mine)
         }
+        worker.qualityOfService = .utility
+        worker.start()
         #endif
     }
 

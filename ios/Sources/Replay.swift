@@ -45,8 +45,8 @@ struct ReplayHome: View {
             Text("Your \(String(year)) Replay").font(.title.weight(.bold))
             Text(ready ? "\(Stats.time(s.seconds)) of music so far. Top songs, artists and albums, with sound." : "It fills up as you listen. Ten minutes and three different songs are enough to start.").foregroundColor(.white.opacity(0.85))
             HStack(spacing: 12) {
-                if ready { Button { open(false) } label: { Label("Play", systemImage: "play.fill").padding(.horizontal, 8) }.buttonStyle(.borderedProminent).tint(.white).foregroundColor(.black) }
-                Button("Try it with a made-up year") { open(true) }.buttonStyle(.bordered).tint(.white).disabled(player.library.isEmpty)
+                if ready { Button { open(false) } label: { Label("Play", systemImage: "play.fill").font(.headline).padding(.horizontal, 18).frame(height: 44).contentShape(Capsule()) }.buttonStyle(.plain).foregroundColor(.black).glass(tint: .white.opacity(0.85)) }
+                Button { open(true) } label: { Text("Try it with a made-up year").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: 44).contentShape(Capsule()) }.buttonStyle(.plain).glass().disabled(player.library.isEmpty)
             }.padding(.top, 6)
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
@@ -213,8 +213,8 @@ struct ReplayStory: View {
                         HStack(spacing: 4) { ForEach(slides.indices, id: \.self) { i in
                             GeometryReader { b in Capsule().fill(.white.opacity(0.3)).overlay(alignment: .leading) { Capsule().fill(.white).frame(width: b.size.width * (i < at ? 1 : i == at ? min(1, passed / length) : 0)) } }.frame(height: 3)
                         } }
-                        HStack(spacing: 4) {
-                            if story.sample { Text("Made-up numbers").font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 5).background(.black.opacity(0.35), in: Capsule()) }
+                        HStack(spacing: 8) {
+                            if story.sample { Text("Made-up numbers").font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 5).glass() }
                             Spacer()
                             icon("square.and.arrow.up", "Share") { share(slide == .summary ? slides.filter { $0 != .hello } : [slide]) }
                             icon(music.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", music.muted ? "Sound on" : "Sound off") { music.muted.toggle() }
@@ -257,7 +257,7 @@ struct ReplayStory: View {
     }
     private func hold(_ on: Bool) { held = on; music.hold(on) }
     private func share(_ slides: [Story.Slide]) { sharing = Shared(pictures: slides.compactMap { ReplayCard.picture(story, $0, art ?? [:]) }) }
-    private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View { Button(action: action) { Image(systemName: name).font(.headline).frame(width: 44, height: 40) }.accessibilityLabel(label) }
+    private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View { GlassButton(icon: name, name: label, size: 16, room: 42, color: .white, action: action) }
 }
 
 struct ShareSheet: UIViewControllerRepresentable {

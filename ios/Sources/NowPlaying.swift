@@ -19,11 +19,11 @@ struct NowPlaying: View {
             let layout = wide ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 18))
             VStack(spacing: 10) {
                 HStack {
-                    Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Close player")
+                    GlassButton(icon: "chevron.down", name: "Close player", size: 18, room: 44) { dismiss() }
                     Spacer()
                     if pages.count > 1 { Picker("Show", selection: Binding(get: { now }, set: { page = $0 })) { ForEach(pages, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented).frame(maxWidth: 260) }
                     Spacer()
-                    RouteButton().frame(width: 44, height: 44)
+                    RouteButton().frame(width: 44, height: 44).glass(Circle())
                 }
                 layout {
                     Group {
@@ -38,7 +38,7 @@ struct NowPlaying: View {
             }.padding(.horizontal, 20).padding(.bottom, 14)
         }
         .foregroundColor(.primary)
-        .background(Color(0x17191D).ignoresSafeArea())
+        .background(CoverGlow())
         .sheet(isPresented: $queue) { UpNext().presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
         #if DEBUG
@@ -61,25 +61,25 @@ struct NowPlaying: View {
                 HStack { Text(Song.time(player.position)); Spacer(); Text(Song.time(player.length)) }.font(.caption.monospacedDigit()).foregroundColor(.secondary)
             }
             HStack {
-                button("shuffle", player.shuffle ? "Shuffle: on" : "Shuffle: off", 20, player.shuffle ? .accent : .secondary) { player.shuffle.toggle() }
-                Spacer(); button("backward.fill", "Previous", 28) { player.previous() }
-                Spacer(); button(player.playing ? "pause.circle.fill" : "play.circle.fill", player.playing ? "Pause" : "Play", 64) { player.toggle() }
-                Spacer(); button("forward.fill", "Next", 28) { player.step(1) }
-                Spacer(); button(player.repeats == .one ? "repeat.1" : "repeat", ["Repeat: off", "Repeat: all", "Repeat: this song"][player.repeats.rawValue], 20, player.repeats == .off ? .secondary : .accent) { player.repeats = Player.Repeat(rawValue: (player.repeats.rawValue + 1) % 3)! }
-            }
+                GlassButton(icon: "shuffle", name: player.shuffle ? "Shuffle: on" : "Shuffle: off", size: 17, room: 46, color: player.shuffle ? .accent : .secondary) { player.shuffle.toggle() }
+                Spacer(minLength: 4); GlassButton(icon: "backward.fill", name: "Previous", size: 22, room: 58) { player.previous() }
+                Spacer(minLength: 4); GlassButton(icon: player.playing ? "pause.fill" : "play.fill", name: player.playing ? "Pause" : "Play", size: 32, room: 78) { player.toggle() }
+                Spacer(minLength: 4); GlassButton(icon: "forward.fill", name: "Next", size: 22, room: 58) { player.step(1) }
+                Spacer(minLength: 4); GlassButton(icon: player.repeats == .one ? "repeat.1" : "repeat", name: ["Repeat: off", "Repeat: all", "Repeat: this song"][player.repeats.rawValue], size: 17, room: 46, color: player.repeats == .off ? .secondary : .accent) { player.repeats = Player.Repeat(rawValue: (player.repeats.rawValue + 1) % 3)! }
+            }.glassGroup()
             HStack {
-                if player.canRoom { Button { fancy = true } label: { Label("Fancy Atmos", systemImage: "sparkles") }.foregroundColor(.accent) }
+                if player.canRoom { pill("Fancy Atmos", "sparkles", .accent) { fancy = true } }
                 Spacer()
-                Button { queue = true } label: { Label("Up Next", systemImage: "list.bullet") }.foregroundColor(.secondary)
-            }.frame(minHeight: 40)
+                pill("Up Next", "list.bullet", .primary) { queue = true }
+            }.glassGroup()
         }
     }
 
     private func chip(_ text: String, _ good: Bool) -> some View {
         Text(text).font(.caption).foregroundColor(good ? .accent : .secondary).padding(.horizontal, 7).padding(.vertical, 2).overlay(RoundedRectangle(cornerRadius: 4).stroke(good ? Color.accent : Color.secondary.opacity(0.5)))
     }
-    private func button(_ icon: String, _ name: String, _ size: CGFloat, _ color: Color = .primary, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size)).frame(minWidth: 44, minHeight: 44) }.foregroundColor(color).accessibilityLabel(name)
+    private func pill(_ text: String, _ icon: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(text, systemImage: icon).font(.subheadline.weight(.semibold)).foregroundColor(color).padding(.horizontal, 16).frame(height: 44).contentShape(Capsule()) }.buttonStyle(.plain).glass()
     }
 }
 
@@ -111,7 +111,7 @@ struct PhoneFancy: View {
                             Text(player.current?.artist ?? "").font(.subheadline).foregroundColor(.secondary)
                         }.lineLimit(1)
                         Spacer()
-                        if buttons { Button { dismiss() } label: { Image(systemName: "xmark").font(.title3.weight(.semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Close Fancy Atmos") }
+                        if buttons { GlassButton(icon: "xmark", name: "Close Fancy Atmos", size: 17, room: 44) { dismiss() } }
                     }
                     Spacer()
                     Text(line).font(.system(size: small ? 18 : 24, weight: .semibold)).multilineTextAlignment(.center).shadow(color: .black, radius: 6).padding(.bottom, small ? 26 : 90)
@@ -120,7 +120,7 @@ struct PhoneFancy: View {
                             Button { player.previous() } label: { Image(systemName: "backward.fill").font(.title2).frame(width: 50, height: 50) }.accessibilityLabel("Previous")
                             Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.largeTitle).frame(width: 60, height: 50) }.accessibilityLabel(player.playing ? "Pause" : "Play")
                             Button { player.step(1) } label: { Image(systemName: "forward.fill").font(.title2).frame(width: 50, height: 50) }.accessibilityLabel("Next")
-                        }.padding(.horizontal, 24).background(.ultraThinMaterial, in: Capsule())
+                        }.padding(.horizontal, 24).glass()
                     }
                 }.padding(18)
             }
@@ -160,7 +160,7 @@ struct UpNext: View {
                 .onDelete { player.removeUpNext($0) }
                 .onMove { player.moveUpNext($0, $1) }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(Color(0x1E2126))
+            .listStyle(.plain).scrollContentBackground(.hidden)
             .overlay { if player.upNext.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
             .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }

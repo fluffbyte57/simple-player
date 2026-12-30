@@ -51,17 +51,19 @@ struct RoomFrame {
     }
 
     let m: RoomModel, size: CGSize, fancy: Bool, scale: Double, middle: CGPoint, angle: Double
+    let pitch: Double, thump: Double, spots: [SoundSpot], shown: [Double], bars: [Double], caps: [Double]     // copies, so drawing can happen on another thread
     let order: [(depth: Double, i: Int)]                     // farthest first
 
     init(_ m: RoomModel, _ size: CGSize, _ fancy: Bool) {
         self.m = m; self.size = size; self.fancy = fancy
+        pitch = m.pitch; thump = m.thump; spots = m.spots; shown = m.shown; bars = m.bars; caps = m.caps
         let w = Double(size.width), h = Double(size.height)
         scale = max(1, fancy ? min(w / 3.1, h / 3.15) : min(w / 3.4, h / 2.85))
         middle = CGPoint(x: w / 2, y: fancy ? h * 0.425 : h / 2 - 4)
         angle = m.yaw + m.sway
-        let a = angle, pitch = m.pitch
-        order = m.shown.indices.filter { m.shown[$0] >= 0.03 && $0 < m.spots.count }.map { i in
-            let s = m.spots[i]
+        let a = angle, pitch = m.pitch, spots = m.spots, shown = m.shown
+        order = shown.indices.filter { shown[$0] >= 0.03 && $0 < spots.count }.map { i in
+            let s = spots[i]
             return (depth: ((s.x * sin(a) + s.z * cos(a)) * cos(pitch) - s.y * RoomModel.tall * sin(pitch)) + RoomModel.away, i: i)
         }.sorted { $0.depth > $1.depth }
     }
@@ -69,12 +71,12 @@ struct RoomFrame {
     // From room position to screen. Depth is how far away it is; smaller is nearer.
     func project(_ x: Double, _ y: Double, _ z: Double) -> (p: CGPoint, depth: Double, zoom: Double) {
         let y = y * RoomModel.tall, x1 = x * cos(angle) - z * sin(angle), z1 = x * sin(angle) + z * cos(angle)
-        let y2 = y * cos(m.pitch) + z1 * sin(m.pitch), depth = z1 * cos(m.pitch) - y * sin(m.pitch) + RoomModel.away, zoom = RoomModel.away / depth * scale
+        let y2 = y * cos(pitch) + z1 * sin(pitch), depth = z1 * cos(pitch) - y * sin(pitch) + RoomModel.away, zoom = RoomModel.away / depth * scale
         return (CGPoint(x: middle.x + x1 * zoom, y: middle.y - y2 * zoom), depth, zoom)
     }
     func at(_ x: Double, _ y: Double, _ z: Double) -> CGPoint { project(x, y, z).p }
     var turn: SCNMatrix4 {
-        let c = cos(angle), s = sin(angle), cp = cos(m.pitch), sp = sin(m.pitch)
+        let c = cos(angle), s = sin(angle), cp = cos(pitch), sp = sin(pitch)
         let n = [c, s * sp, -s * cp, 0, cp, sp, s, -c * sp, c * cp].map { SCNFloat($0) }
         return SCNMatrix4(m11: n[0], m12: n[1], m13: n[2], m14: 0, m21: n[3], m22: n[4], m23: n[5], m24: 0, m31: n[6], m32: n[7], m33: n[8], m34: 0, m41: 0, m42: 0, m43: 0, m44: 1)
     }
@@ -82,10 +84,18 @@ struct RoomFrame {
     var stageOpacity: Double { max(0.12, min(1, (project(0, 0, RoomModel.coverZ).depth - RoomModel.away) * 2)) }
 
     func oval(_ p: CGPoint, _ rx: Double, _ ry: Double) -> Path { Path(ellipseIn: CGRect(x: p.x - rx, y: p.y - ry, width: rx * 2, height: ry * 2)) }
-    func glow(_ c: GraphicsContext, _ color: Color, _ p: CGPoint, _ rx: Double, _ ry: Double, _ strength: Double) {
+    static func halo(_ c: Int) -> Image {
+        let n = 128, space = CGColorSpaceCreateDeviceRGB(), k = [c >> 16 & 255, c >> 8 & 255, c & 255].map { CGFloat($0) / 255 }
+        let g = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let fade = CGGradient(colorSpace: space, colorComponents: k + [1] + k + [0], locations: [0, 1], count: 2)!, p = CGPoint(x: n / 2, y: n / 2)
+        g.drawRadialGradient(fade, startCenter: p, startRadius: 0, endCenter: p, endRadius: CGFloat(n / 2), options: [])
+        return Image(decorative: g.makeImage()!, scale: 1)
+    }
+    static let halos = [0x5FD39B, 0xFFD45E, 0xA98BFF, 0xFF6F6F, 0x5CC8F2, 0xB4BCCB].map(halo), haloAround = halo(0xEDB24C), haloAbove = halo(0x74C0F0), haloBeat = halo(0xF47B45)
+    func glow(_ c: GraphicsContext, _ halo: Image, _ p: CGPoint, _ rx: Double, _ ry: Double, _ strength: Double) {
         var g = c
-        g.translateBy(x: p.x, y: p.y); g.scaleBy(x: 1, y: ry / rx)
-        g.fill(oval(.zero, rx, rx), with: .radialGradient(Gradient(colors: [color.opacity(strength), color.opacity(0)]), center: .zero, startRadius: 0, endRadius: rx))
+        g.opacity = c.opacity * min(1, strength)
+        g.draw(halo, in: CGRect(x: p.x - rx, y: p.y - ry, width: rx * 2, height: ry * 2))
     }
     func icon(_ c: GraphicsContext, _ kind: Int, _ p: CGPoint, _ size: Double, flipped: Bool = false) {
         var g = c
@@ -100,20 +110,20 @@ struct RoomFrame {
         if fancy { bigBars(c) }
         let ground = Path { $0.addLines([at(-1, floor, -1), at(1, floor, -1), at(1, floor, 1), at(-1, floor, 1)]); $0.closeSubpath() }
         c.fill(ground, with: .color(RoomFrame.tone(0x1E2126).opacity(fancy ? 0.75 : 1)))
-        if fancy && m.thump > 0.02 {
+        if fancy && thump > 0.02 {
             var g = c
             g.clip(to: ground)                               // the floor lights up with the bass
-            glow(g, RoomFrame.tone(0xF47B45), at(0, floor, 0), scale * (0.7 + m.thump * 0.6), scale * (0.35 + m.thump * 0.3), 0.47 * m.thump * m.thump)
+            glow(g, RoomFrame.haloBeat, at(0, floor, 0), scale * (0.7 + thump * 0.6), scale * (0.35 + thump * 0.3), 0.47 * thump * thump)
         }
         for i in [-0.5, 0, 0.5] { line(c, at(i, floor, -1), at(i, floor, 1), grid); line(c, at(-1, floor, i), at(1, floor, i), grid) }
         for y in [floor, 1] { let q = [at(-1, y, -1), at(1, y, -1), at(1, y, 1), at(-1, y, 1)]; for i in 0..<4 { line(c, q[i], q[(i + 1) % 4], edge) } }
         for x in [-1.0, 1] { for z in [-1.0, 1] { line(c, at(x, floor, z), at(x, 1, z), edge) } }
         label(c, "Front", fancy ? at(0, RoomModel.coverHigh + 0.13, RoomModel.coverZ) : at(0, 1.2, 1)); label(c, "Behind", at(0, floor, -1.2))
         label(c, "Left", at(-1.2, floor, 0)); label(c, "Right", at(1.2, floor, 0))
-        if fancy { for o in order { reflection(c, m.spots[o.i], m.shown[o.i]) }; stageBars(c) }
+        if fancy { for o in order { reflection(c, spots[o.i], shown[o.i]) }; stageBars(c) }
     }
-    func far(_ c: GraphicsContext) { for o in order where o.depth >= RoomModel.away { spot(c, m.spots[o.i], m.shown[o.i]) } }
-    func front(_ c: GraphicsContext) { for o in order where o.depth < RoomModel.away { spot(c, m.spots[o.i], m.shown[o.i]) }; legend(c) }
+    func far(_ c: GraphicsContext) { for o in order where o.depth >= RoomModel.away { spot(c, spots[o.i], shown[o.i]) } }
+    func front(_ c: GraphicsContext) { for o in order where o.depth < RoomModel.away { spot(c, spots[o.i], shown[o.i]) }; legend(c) }
 
     func spot(_ context: GraphicsContext, _ s: SoundSpot, _ level: Double) {
         let q = project(s.x, s.y, s.z), foot = at(s.x, RoomModel.floor, s.z), up = s.y > 0.2, r = (0.035 + (fancy ? 0.06 : 0.085) * level) * q.zoom
@@ -122,13 +132,13 @@ struct RoomFrame {
         line(c, q.p, foot, RoomFrame.muted.opacity(0.43))    // shows how high it is
         if fancy {
             let k = max(0, min(RoomFrame.icons.count - 1, s.kind))
-            glow(c, RoomFrame.tones[k], q.p, r * 2.7, r * 2.7, 0.55)
+            glow(c, RoomFrame.halos[k], q.p, r * 2.7, r * 2.7, 0.55)
             c.fill(oval(q.p, r, r), with: .color(RoomFrame.tones[k]))
             if up { c.stroke(oval(q.p, r, r), with: .color(.white.opacity(0.95)), lineWidth: 2.5) }
             if r > 7 { icon(c, k, q.p, r * 1.25) }
         } else {
             c.fill(oval(foot, r * 0.8, r * 0.4), with: .color(.black.opacity(0.47)))
-            glow(c, up ? RoomFrame.above : RoomFrame.around, q.p, r * 2.6, r * 2.6, 0.59)
+            glow(c, up ? RoomFrame.haloAbove : RoomFrame.haloAround, q.p, r * 2.6, r * 2.6, 0.59)
             c.fill(oval(q.p, r, r), with: .color(up ? RoomFrame.above : RoomFrame.around))
         }
     }
@@ -139,39 +149,43 @@ struct RoomFrame {
         let foot = at(s.x, RoomModel.floor, s.z), p = at(s.x, RoomModel.floor - lift * 0.5, s.z)
         var c = context
         c.opacity = strength * 0.75
-        glow(c, RoomFrame.tones[k], foot, r * 2.4, r * 1.05, 0.55)
+        glow(c, RoomFrame.halos[k], foot, r * 2.4, r * 1.05, 0.55)
         c.opacity = strength * max(0.1, 0.42 - lift * 0.17)  // the higher the sound, the fainter
-        glow(c, RoomFrame.tones[k], p, r * 2.2, r * 1.9, 0.55)
+        glow(c, RoomFrame.halos[k], p, r * 2.2, r * 1.9, 0.55)
         c.fill(oval(p, r * 0.98, r * 0.86), with: .color(RoomFrame.tones[k]))
         if r > 7 { icon(c, k, p, r * 1.2, flipped: true) }
     }
 
     static let barColors = Gradient(colors: [Color(red: 1, green: 0.71, blue: 0.51).opacity(0.9), Color(red: 0.84, green: 0.31, blue: 0.24).opacity(0.35)])
 
-    // Bass in the middle, highs towards both sides
+    // Bass in the middle, highs towards both sides. All bars are one shape, which is far quicker than drawing them one by one.
     func bigBars(_ c: GraphicsContext) {
-        let n = m.bars.count, w = Double(size.width), h = Double(size.height)
+        let n = bars.count, w = Double(size.width), h = Double(size.height)
         guard n > 0 else { return }
         let step = w / Double(n * 2), wide = max(2, step * 0.62), tall = h * 0.145
+        var all = Path(), tops = Path()
         for i in 0..<n * 2 {
-            let k = i < n ? n - 1 - i : i - n, x = Double(i) * step + (step - wide) / 2, y = max(2, m.bars[k] * m.bars[k] * tall)
-            c.fill(Path(roundedRect: CGRect(x: x, y: h - y, width: wide, height: y + 4), cornerRadius: wide / 3), with: .linearGradient(RoomFrame.barColors, startPoint: CGPoint(x: x, y: h - y), endPoint: CGPoint(x: x, y: h)))
-            if m.caps[k] > 0.05 { c.fill(Path(CGRect(x: x, y: h - max(2, m.caps[k] * m.caps[k] * tall) - 5, width: wide, height: 2)), with: .color(Color(red: 1, green: 0.8, blue: 0.69).opacity(0.8))) }
+            let k = i < n ? n - 1 - i : i - n, x = Double(i) * step + (step - wide) / 2, y = max(2, bars[k] * bars[k] * tall)
+            all.addRoundedRect(in: CGRect(x: x, y: h - y, width: wide, height: y + 4), cornerSize: CGSize(width: wide / 3, height: wide / 3))
+            if caps[k] > 0.05 { tops.addRect(CGRect(x: x, y: h - max(2, caps[k] * caps[k] * tall) - 5, width: wide, height: 2)) }
         }
+        c.fill(all, with: .linearGradient(RoomFrame.barColors, startPoint: CGPoint(x: 0, y: h - tall), endPoint: CGPoint(x: 0, y: h)))
+        c.fill(tops, with: .color(Color(red: 1, green: 0.8, blue: 0.69).opacity(0.8)))
     }
 
     // A second visualizer, standing in the room under the album cover
     func stageBars(_ context: GraphicsContext) {
-        let n = m.bars.count / 2
+        let n = bars.count / 2
         guard n > 0 else { return }
         var c = context
         c.opacity = stageOpacity
         let span = RoomModel.coverHalf * 2 + 0.03, step = span / Double(n), wide = step * 0.66, low = RoomModel.floor + 0.06, tall = RoomModel.coverLow - 0.07 - low, z = RoomModel.coverZ
+        var all = Path()
         for i in 0..<n {
-            let v = max(m.bars[i * 2], m.bars[i * 2 + 1]), x = -span / 2 + Double(i) * step + (step - wide) / 2, top = low + 0.02 + v * v * tall
-            let a = at(x, low, z), b = at(x, top, z)
-            c.fill(Path { $0.addLines([a, b, at(x + wide, top, z), at(x + wide, low, z)]); $0.closeSubpath() }, with: .linearGradient(RoomFrame.barColors, startPoint: b, endPoint: a))
+            let v = max(bars[i * 2], bars[i * 2 + 1]), x = -span / 2 + Double(i) * step + (step - wide) / 2, top = low + 0.02 + v * v * tall
+            all.addLines([at(x, low, z), at(x, top, z), at(x + wide, top, z), at(x + wide, low, z)]); all.closeSubpath()
         }
+        c.fill(all, with: .linearGradient(RoomFrame.barColors, startPoint: at(0, low + tall, z), endPoint: at(0, low, z)))
     }
 
     func legend(_ c: GraphicsContext) {
@@ -217,7 +231,11 @@ struct SolidView: PlatformView {
     private func make() -> Pass {
         let v = Pass(frame: .zero), scene = SCNScene(), camera = SCNNode(), content = SCNNode()
         v.backgroundColor = .clear
-        v.antialiasingMode = .multisampling4X
+        v.antialiasingMode = album ? .multisampling2X : .multisampling4X
+        v.preferredFramesPerSecond = 60
+        #if os(iOS)
+        v.contentScaleFactor = 2                             // plenty for these shapes, and half the work of a full 3x screen
+        #endif
         camera.camera = SCNCamera()
         camera.camera!.zNear = 1; camera.camera!.zFar = 20
         camera.position = SCNVector3(0.0, 0.0, RoomModel.away)
@@ -262,13 +280,13 @@ struct RoomView: View {
     var body: some View {
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1.0 / 60)) { time in
-                let f = frame(time.date, geo.size), head = f.scale * 0.9, stage = f.scale * 4
+                let f = frame(time.date, geo.size), head = f.scale * 0.9, stage = f.scale * 3.2
                 ZStack {
-                    Canvas { c, _ in f.back(c) }
+                    Canvas(rendersAsynchronously: true) { c, _ in f.back(c) }
                     if fancy { SolidView(frame: f, side: stage, album: true).frame(width: stage, height: stage).position(f.middle).opacity(f.stageOpacity) }
-                    Canvas { c, _ in f.far(c) }
+                    Canvas(rendersAsynchronously: true) { c, _ in f.far(c) }
                     SolidView(frame: f, side: head, album: false).frame(width: head, height: head).position(f.middle)
-                    Canvas { c, _ in f.front(c) }
+                    Canvas(rendersAsynchronously: true) { c, _ in f.front(c) }
                 }
             }
         }

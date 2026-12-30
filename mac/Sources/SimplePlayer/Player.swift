@@ -42,6 +42,7 @@ final class Player: ObservableObject {
     private var source: [Song] = []                         // the list playback started from
     var heard: ((Song, Double) -> Void)?                    // a bit more of a song was really listened to (seconds)
     var turned: (() -> Void)?                               // a song ended, was skipped or started over
+    var roomChanged: (() -> Void)?                          // a 3D room appeared or went away
     var extraInfo: ((Song) -> [String: Any])?               // more for the lock screen
     private var lastTick = 0.0
     private var movedOnItsOwn = false, skipped = 0
@@ -232,6 +233,7 @@ final class Player: ObservableObject {
         lyrics = Lyrics.forSong(song.url)
         feed?.stop()
         feed = song.atmos == true && roomShown ? SceneFeed(song) : nil
+        paceFeed()
 
         let item = AVPlayerItem(url: song.url)
         item.allowedAudioSpatializationFormats = .multichannel      // Atmos and surround in 3D; normal stereo stays untouched
@@ -289,11 +291,14 @@ final class Player: ObservableObject {
     var roomShown = false {
         didSet {
             guard roomShown != oldValue else { return }
+            roomChanged?()
             feed?.stop(); feed = nil
-            if roomShown, let c = current, c.atmos == true { feed = SceneFeed(c); feed?.seek(av.currentTime().seconds) }
+            if roomShown, let c = current, c.atmos == true { feed = SceneFeed(c); paceFeed(); feed?.seek(av.currentTime().seconds) }
         }
     }
     #endif
+
+    private func paceFeed() { feed?.clock = { [weak av] in av?.currentTime().seconds ?? 0 } }
 
     var canRoom: Bool { current?.atmos == true && headphones }
 
