@@ -89,6 +89,7 @@ enum PhoneTest {
             await wait(2); await shot("7-fancy-wide")
             p.delete(list)
             if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+            p.av.pause(); await lockScreen(songs, check)
             p.volume = 0.3; p.start(long, from: songs); await wait(1.5); await shot("a-island")
             say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED")
         }
@@ -129,6 +130,23 @@ enum PhoneTest {
         for (i, slide) in story.slides.enumerated() { if let c = ReplayCard.picture(story, slide, art), Int(c.size.width * c.scale) == 1080 { good += 1; try? c.pngData()?.write(to: out.appendingPathComponent("card-\(i + 1)-\(slide.rawValue).png")) } }
         check(good == story.slides.count, "\(good) share pictures made")
 
+        let marks = Marks.shared, covered = songs.filter { $0.url.lastPathComponent.hasPrefix("1") }
+        marks.pin(covered[2], true); marks.pin(covered[5], true)
+        check(marks.sort(songs).pinned == [covered[5], covered[2]] && marks.sort(songs).rest.count == songs.count - 2 && Marks().pinned(covered[2]), "pins go on top, newest first, and are remembered")
+        let mix = p.create("Night drive", covered), run = p.create("Morning run", [songs[0]]), rock = p.create("Rock", Array(covered.prefix(1)))
+        marks.set(.init(symbol: "figure.run", color: Marks.colors[3]), for: run); marks.set(.init(symbol: "guitars.fill", color: Marks.colors[0]), for: rock)
+        check(Marks().icon(run)?.symbol == "figure.run" && marks.icon(mix) == nil && Marks.symbols.allSatisfy { UIImage(systemName: $0) != nil }, "playlist icons are remembered, and all \(Marks.symbols.count) symbols exist")
+        await shot("b-pins"); NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
+        for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
+        NotificationCenter.default.post(name: tab, object: 2); await wait(1); await shot("8-replay")
+        NotificationCenter.default.post(name: PhoneTest.story, object: story); await wait(2.5)
+        NotificationCenter.default.post(name: PhoneTest.slide, object: 1); await wait(2); await shot("9-story")
+        NotificationCenter.default.post(name: PhoneTest.story, object: nil); await wait(1)
+        NotificationCenter.default.post(name: tab, object: 0); await wait(0.5)
+    }
+
+    static func lockScreen(_ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        let out = Playlist.music.appendingPathComponent("test-cards")
         if let song = songs.first(where: { $0.url.lastPathComponent.hasPrefix("01") }) {
             let began = Date(), url = await LockArt.video(song), took = Date().timeIntervalSince(began)
             var size = CGSize.zero, long = 0.0
@@ -137,11 +155,6 @@ enum PhoneTest {
             if let still = await LockArt.still(song, CGSize(width: 900, height: 1200)) { try? still.pngData()?.write(to: out.appendingPathComponent("lockscreen.png")) }
             check(!LockArt.info(for: song).isEmpty, "lock screen artwork is offered to iOS")
         }
-        NotificationCenter.default.post(name: tab, object: 2); await wait(1); await shot("8-replay")
-        NotificationCenter.default.post(name: PhoneTest.story, object: story); await wait(2.5)
-        NotificationCenter.default.post(name: PhoneTest.slide, object: 1); await wait(2); await shot("9-story")
-        NotificationCenter.default.post(name: PhoneTest.story, object: nil); await wait(1)
-        NotificationCenter.default.post(name: tab, object: 0); await wait(0.5)
     }
 
     nonisolated static func sounds() -> [SoundSpot] {

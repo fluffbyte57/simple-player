@@ -8,7 +8,7 @@ import UIKit
 enum LockArt {
     private static let lock = NSLock()
     private static var made: [String: Any] = [:]            // the system wants the same object back for the same song
-    private static let work = DispatchQueue(label: "lock art", qos: .background)
+    private static let work = DispatchQueue(label: "lock art", qos: .utility)
     private static let folder: URL = {
         let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("lockart-2")
         try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
@@ -37,7 +37,7 @@ enum LockArt {
         waiting?.cancel()
         guard let c = player.current, !player.roomShown, UIApplication.shared.applicationState == .active else { return }
         let songs = [c] + player.upNext.prefix(2).map(\.song)
-        waiting = Task.detached(priority: .background) {
+        waiting = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 1_500_000_000)      // let the new song settle in first
             for s in songs where !Task.isCancelled { _ = await video(s) }
         }

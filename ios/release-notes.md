@@ -1,12 +1,11 @@
-**Smoother, glassier, and it can fade.** For iOS 16 or later. Install this over the app you have: your music, playlists and listening history stay.
+**Pins and playlist icons.** For iOS 16 or later. Install this over the app you have: your music, playlists and listening history stay.
 
-**New in 1.2.0**
-- **A smoother visualizer.** It's much lighter to draw, and the app no longer does heavy work in the background while you watch it.
-- **Liquid Glass buttons** on iOS 26, with the cover's colors glowing behind the player.
-- **Fade out between songs:** tap **...** in the player and pick 3, 6 or 10 seconds, or no transition.
-- **Lyrics** open right at the line being sung.
+**New in 1.3.0**
+- **Pin songs to the top:** swipe a song to the left, or hold it and choose **Pin to top**. The newest pin comes first.
+- **Playlist icons:** every playlist shows a mosaic of its covers. Hold a playlist and choose **Change icon** to pick a symbol and a color instead.
+- Moving lock screen art is ready sooner after a song starts.
 
-**From 1.1.0:** Replay with your listening time and yearly story, Play Next and Play Last, covers in lists, and moving lock screen art on iOS 26.
+**From 1.2.0:** a smoother visualizer, Liquid Glass buttons, fade out between songs (**...** in the player), and lyrics that open at the line being sung.
 
 **Install it from your computer** (a free Apple ID is enough)
 1. Download `SimplePlayer.ipa` below.

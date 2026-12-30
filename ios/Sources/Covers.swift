@@ -38,13 +38,14 @@ actor Covers {
 struct Thumb: View {
     let song: Song
     var size = 48.0
+    var corner: Double?
     @State private var picture: UIImage?
     var body: some View {
         ZStack {
             Color(0x2A2E36)
             if let picture { Image(uiImage: picture).resizable().aspectRatio(contentMode: .fill) } else { Image(systemName: "music.note").font(.system(size: size * 0.36)).foregroundColor(.secondary) }
         }
-        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.13)).accessibilityHidden(true)
+        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: corner ?? size * 0.13)).accessibilityHidden(true)
         .task(id: song.id) { picture = await Covers.shared.small(song) }
     }
 }

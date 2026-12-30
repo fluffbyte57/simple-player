@@ -1,0 +1,93 @@
+import SwiftUI
+
+// Pinned songs and playlist icons. Kept in one small file next to the playlists, so it's part of a backup too.
+@MainActor
+final class Marks: ObservableObject {
+    static let shared = Marks()
+    struct Icon: Codable, Equatable { var symbol: String, color: Int }
+    private struct Saved: Codable { var pins: [String] = []; var icons: [String: Icon] = [:] }
+    @Published private var saved = Saved() { didSet { try? JSONEncoder().encode(saved).write(to: file, options: .atomic) } }
+    private let file = Playlist.folder.appendingPathComponent("pins-and-icons.json")
+
+    init() { if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) { _saved = Published(initialValue: s) } }
+
+    private func short(_ s: Song) -> String { s.id.replacingOccurrences(of: Playlist.music.path + "/", with: "") }     // the app's folder moves with every update
+    func pinned(_ s: Song) -> Bool { saved.pins.contains(short(s)) }
+    func pin(_ s: Song, _ on: Bool) { saved.pins.removeAll { $0 == short(s) }; if on { saved.pins.insert(short(s), at: 0) } }
+
+    // Pinned songs first, the newest pin on top; everything else keeps its order.
+    func sort(_ songs: [Song]) -> (pinned: [Song], rest: [Song]) {
+        guard !saved.pins.isEmpty else { return ([], songs) }
+        let place = Dictionary(saved.pins.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        return (songs.filter { place[short($0)] != nil }.sorted { place[short($0)]! < place[short($1)]! }, songs.filter { place[short($0)] == nil })
+    }
+
+    func icon(_ p: Playlist) -> Icon? { saved.icons[p.name] }
+    func set(_ icon: Icon?, for p: Playlist) { saved.icons[p.name] = icon }
+    func renamed(_ old: String, _ new: String) { if let i = saved.icons.removeValue(forKey: old) { saved.icons[new] = i } }
+
+    static let symbols = ["heart.fill", "star.fill", "flame.fill", "bolt.fill", "moon.stars.fill", "sun.max.fill", "cloud.rain.fill", "leaf.fill", "car.fill", "airplane", "figure.run", "dumbbell.fill",
+                          "gamecontroller.fill", "book.fill", "cup.and.saucer.fill", "party.popper.fill", "guitars.fill", "pianokeys", "headphones", "mic.fill", "music.note", "waveform", "sparkles", "crown.fill"]
+    static let colors = [0xE5484D, 0xF2784B, 0xEDB24C, 0x46A758, 0x2EB5A8, 0x3E8EF7, 0x7C66DC, 0xD6409F, 0x7D8596]
+}
+
+// A playlist's picture: the chosen symbol, or a mosaic of its first covers.
+struct PlaylistIcon: View {
+    @EnvironmentObject var player: Player
+    @ObservedObject private var marks = Marks.shared
+    let list: Playlist
+    var size = 56.0
+
+    var body: some View {
+        let songs = list.songs.lazy.compactMap { player.library[$0] }
+        Group {
+            if let i = marks.icon(list) {
+                ZStack {
+                    LinearGradient(colors: [Color(i.color), Color(i.color).opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: i.symbol).font(.system(size: size * 0.42, weight: .semibold)).foregroundColor(.white)
+                }
+            } else {
+                let four = Array(different(Array(songs.prefix(40))).prefix(4))
+                if four.count == 4 {
+                    let h = size / 2
+                    VStack(spacing: 0) { ForEach(0..<2, id: \.self) { r in HStack(spacing: 0) { ForEach(0..<2, id: \.self) { c in Thumb(song: four[r * 2 + c], size: h, corner: 0) } } } }
+                } else if let one = four.first { Thumb(song: one, size: size, corner: 0) } else {
+                    ZStack { Color(0x2A2E36); Image(systemName: "music.note.list").font(.system(size: size * 0.36)).foregroundColor(.secondary) }
+                }
+            }
+        }.frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.18)).accessibilityHidden(true)
+    }
+
+    // One song per album, so the mosaic isn't four times the same cover
+    private func different(_ songs: [Song]) -> [Song] { var seen = Set<String>(); return songs.filter { seen.insert($0.album.isEmpty ? $0.id : $0.album).inserted } }
+}
+
+struct IconPicker: View {
+    @EnvironmentObject var player: Player
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var marks = Marks.shared
+    let list: Playlist
+
+    var body: some View {
+        let now = marks.icon(list), color = now?.color ?? Marks.colors[5]
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 24) {
+                    PlaylistIcon(list: list, size: 130).padding(.top, 12)
+                    HStack(spacing: 10) { ForEach(Marks.colors, id: \.self) { c in
+                        Button { marks.set(.init(symbol: now?.symbol ?? "music.note", color: c), for: list) } label: { Circle().fill(Color(c)).frame(width: 28, height: 28).overlay { if now?.color == c { Circle().stroke(.white, lineWidth: 3) } }.frame(maxWidth: .infinity, minHeight: 44) }
+                            .buttonStyle(.plain).accessibilityLabel("Color \((Marks.colors.firstIndex(of: c) ?? 0) + 1)")
+                    } }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 12) { ForEach(Marks.symbols, id: \.self) { s in
+                        Button { marks.set(.init(symbol: s, color: color), for: list) } label: {
+                            Image(systemName: s).font(.system(size: 20, weight: .semibold)).foregroundColor(now?.symbol == s ? .white : .primary).frame(maxWidth: .infinity, minHeight: 48)
+                                .background(now?.symbol == s ? Color(color) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain).accessibilityLabel(s.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " "))
+                    } }
+                    if now != nil { Button("Use the covers instead") { marks.set(nil, for: list) } }
+                }.padding(20)
+            }
+            .navigationTitle(list.name).navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } }
+        }.presentationDetents([.large])
+    }
+}

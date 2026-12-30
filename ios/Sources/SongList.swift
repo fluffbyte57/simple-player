@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SongList: View {
     @EnvironmentObject var player: Player
+    @ObservedObject private var marks = Marks.shared
     let list: Playlist?                             // nil = all songs
     @State private var search = ""
     @State private var picking = false
@@ -25,7 +26,8 @@ struct SongList: View {
     }
 
     var body: some View {
-        let shown = songs
+        // Pins go on top in Songs; a playlist keeps the order you gave it
+        let sorted = list == nil ? marks.sort(songs) : ([], songs), shown = sorted.0 + sorted.1
         List {
             ForEach(shown) { s in
                 Button { player.start(s, from: shown) } label: { row(s) }.listRowBackground(Color.clear)
@@ -35,6 +37,7 @@ struct SongList: View {
                         Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }.tint(.orange)
                     }
                     .swipeActions(edge: .trailing) {
+                        if list == nil { Button { withAnimation { marks.pin(s, !marks.pinned(s)) } } label: { Label(marks.pinned(s) ? "Unpin" : "Pin", systemImage: marks.pinned(s) ? "pin.slash.fill" : "pin.fill") }.tint(.accent) }
                         if let live { Button("Remove") { player.update(live) { $0.songs.removeAll { $0 == s.id } } }.tint(.red) }
                     }
             }
@@ -77,7 +80,10 @@ struct SongList: View {
         HStack(spacing: 12) {
             Thumb(song: s)
             VStack(alignment: .leading, spacing: 2) {
-                Text(s.title).foregroundColor(s == player.current ? .accent : .primary)
+                HStack(spacing: 5) {
+                    if list == nil && marks.pinned(s) { Image(systemName: "pin.fill").font(.caption2).foregroundColor(.accent).accessibilityLabel("Pinned") }
+                    Text(s.title).foregroundColor(s == player.current ? .accent : .primary)
+                }
                 Text(s.artist).font(.subheadline).foregroundColor(.secondary)
             }.lineLimit(1)
             Spacer(minLength: 8)
@@ -92,6 +98,7 @@ struct SongList: View {
         Section(s.fullQualityText) {
             Button { player.playNext([s]) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
             Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }
+            Button { withAnimation { marks.pin(s, !marks.pinned(s)) } } label: { Label(marks.pinned(s) ? "Unpin" : "Pin to top", systemImage: marks.pinned(s) ? "pin.slash" : "pin") }
             Menu("Add to playlist") {
                 ForEach(player.playlists.filter { $0.id != list?.id }) { p in Button(p.name) { player.add([s], to: p) } }
                 Button("New playlist...") { naming = s }
@@ -124,13 +131,19 @@ struct Playlists: View {
     @EnvironmentObject var player: Player
     @State private var asking = false
     @State private var renaming: Playlist?
+    @State private var styling: Playlist?
     @State private var name = ""
 
     var body: some View {
         List {
             ForEach(player.playlists) { p in
-                NavigationLink(value: p) { Label(p.name, systemImage: "music.note.list") }.listRowBackground(Color.clear)
-                    .contextMenu { Button("Rename") { name = p.name; renaming = p } }
+                NavigationLink(value: p) {
+                    HStack(spacing: 14) {
+                        PlaylistIcon(list: p)
+                        VStack(alignment: .leading, spacing: 2) { Text(p.name).font(.headline); Text(p.songs.count == 1 ? "1 song" : "\(p.songs.count) songs").font(.subheadline).foregroundColor(.secondary) }.lineLimit(1)
+                    }
+                }.listRowBackground(Color.clear)
+                    .contextMenu { Button { styling = p } label: { Label("Change icon", systemImage: "paintpalette") }; Button { name = p.name; renaming = p } label: { Label("Rename", systemImage: "pencil") } }
                     .swipeActions { Button("Delete", role: .destructive) { player.delete(p) } }
             }
         }
@@ -139,12 +152,13 @@ struct Playlists: View {
         .navigationDestination(for: Playlist.self) { SongList(list: $0) }
         .toolbar { Button { name = ""; asking = true } label: { Image(systemName: "plus") }.accessibilityLabel("New playlist") }
         .overlay { if player.playlists.isEmpty { Text("No playlists yet.\nTap + to make one.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
+        .sheet(item: $styling) { IconPicker(list: $0) }
         .alert("New playlist", isPresented: $asking) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Save") { save(nil) } }
         .alert("Rename playlist", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { p in TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Save") { save(p) } }
     }
 
     private func save(_ p: Playlist?) {
         let n = name.trimmingCharacters(in: .whitespaces)
-        if let wrong = player.problem(withName: n, renaming: p) { player.notice = wrong } else if let p { _ = player.rename(p, to: n) } else { _ = player.create(n, []) }
+        if let wrong = player.problem(withName: n, renaming: p) { player.notice = wrong } else if let p { if player.rename(p, to: n) != nil { Marks.shared.renamed(p.name, n) } } else { _ = player.create(n, []) }
     }
 }
