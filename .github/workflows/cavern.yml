@@ -1,0 +1,31 @@
+# Builds the two Cavern files in lib/ from its public source: version 2.1 plus its own later fixes,
+# which aren't in a published version yet.
+#   f9070ccc9  Reintroduce the sparse JOC warning (one line the last fix builds on)
+#   abfa47423  Fix JOC matrix mapping using pb
+#   a989b1563  Restore sparse JOC decoding and correct band predictors
+name: Cavern library
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: VoidXH/Cavern, ref: '2.1', fetch-depth: 1, path: cavern }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Add the two fixes
+        working-directory: cavern
+        run: |
+          for c in f9070ccc9 abfa47423 a989b1563; do
+            full=$(curl -sSf -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/VoidXH/Cavern/commits/$c | jq -r .sha)
+            git fetch -q --depth 2 origin "$full"
+            git diff "$full^" "$full" -- Cavern.Format/Decoders Cavern.Format/Renderers | git apply --verbose --ignore-whitespace
+          done
+          git diff --stat
+      - run: dotnet build cavern/Cavern.Format/Cavern.Format.csproj -c Release -f netstandard2.1 --nologo
+      - run: mkdir out && find cavern/Cavern.Format/bin/Release -name 'Cavern*.dll' -exec cp {} out/ \; && sha256sum out/* && ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: cavern, path: out }

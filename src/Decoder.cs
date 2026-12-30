@@ -20,6 +20,7 @@ namespace SimplePlayer
     {
         const int Lead = 32;            // frames decoded and thrown away before the start, so a jump begins cleanly
 
+        const int Step = 128;           // samples, 2.7 ms
         const float SubGain = 1.4f;     // the subwoofer channel, next to the others
         const float HeadGain = 2.1f;    // how much louder the head model makes everything else
 
@@ -42,7 +43,9 @@ namespace SimplePlayer
                 headphones &= frames.SampleRate == 48000;       // the head model only exists at 48 kHz
                 Listener.HeadphoneVirtualizer = headphones;
                 if (!headphones) Listener.ReplaceChannels(2);
-                var listener = new Listener(false) { SampleRate = frames.SampleRate, UpdateRate = size, Normalizer = 0 };
+                // Sounds are moved this often. Atmos lets them glide within a frame; moving them once per frame makes voices jump.
+                var listener = new Listener(false) { SampleRate = frames.SampleRate, UpdateRate = Step, Normalizer = 0 };
+                listener.Render();                             // the very first one only sets up the head model
 
                 AudioReader reader = AudioReader.Open(new FrameStream(file, frames, from));
                 reader.ReadHeader();
@@ -51,6 +54,10 @@ namespace SimplePlayer
 
                 // Everything but the subwoofer has a place in the room. Which one that is only shows after the first frame.
                 List<Source> placed = null; Source sub = null;
+                var heard = new List<float[]>(); float[] boom = null;
+                var sounds = new float[objects.Count][];
+                for (int o = 0; o < sounds.Length; o++) sounds[o] = new float[size];
+                var leftOut = new float[size]; var rightOut = new float[size];
                 byte[] head = null; Ear[] ears = null; bool[] front = null;
                 var sorter = new Sorter();
 
@@ -70,26 +77,26 @@ namespace SimplePlayer
                 var bytes = new byte[size * 6];
                 for (int i = from; left > 0; i++)
                 {
-                    float[] block = i < frames.Offsets.Count ? listener.Render() : new float[size * 2];
-                    int step = block.Length / size, n = 0;     // left and right are the first two of several channels
+                    int n = 0;
+                    if (i < frames.Offsets.Count) RenderFrame(listener, objects, sounds, leftOut, rightOut);
+                    else { Array.Clear(leftOut, 0, size); Array.Clear(rightOut, 0, size); foreach (float[] x in sounds) Array.Clear(x, 0, size); }
                     if (placed == null)
                     {
                         placed = new List<Source>();
-                        foreach (Source o in objects) if (o.LFE) sub = o; else placed.Add(o);
+                        for (int o = 0; o < objects.Count; o++) if (objects[o].LFE) { sub = objects[o]; boom = sounds[o]; } else { placed.Add(objects[o]); heard.Add(sounds[o]); }
                         head = new byte[5 + placed.Count * 5 + Spectrum.Bars];
                         front = new bool[placed.Count];
                         ears = new Ear[placed.Count];
                         for (int o = 0; o < ears.Length; o++) ears[o] = new Ear(frames.SampleRate);
                     }
                     // Cavern throws the subwoofer channel away when there's no subwoofer to send it to, so it's mixed in here.
-                    float[] boom = sub == null || i >= frames.Offsets.Count ? null : Sound(sub);
                     float boomGain = sub == null ? 0 : sub.Volume * SubGain * (headphones ? HeadGain : 1);
-                    for (int s = 0; s < block.Length; s += step)
+                    for (int s = 0; s < size; s++)
                     {
-                        float l = block[s], r = block[s + 1];
+                        float l = leftOut[s], r = rightOut[s];
                         if (headphones) { l = bassLeft.Process(l); r = bassRight.Process(r); }
                         float v = late[lateAt];
-                        late[lateAt] = boom != null && s / step < boom.Length ? boom[s / step] * boomGain : 0;
+                        late[lateAt] = boom != null ? boom[s] * boomGain : 0;
                         lateAt = (lateAt + 1) % late.Length;
                         l += v; r += v;
                         limiter.Process(ref l, ref r);
@@ -98,12 +105,12 @@ namespace SimplePlayer
                         if (left-- <= 0) break;
                         Put(bytes, ref n, l); Put(bytes, ref n, r);
                     }
-                    for (int o = 0; o < ears.Length; o++) { float[] sound = Sound(placed[o]); if (sound != null) ears[o].Hear(sound); front[o] = InFront(placed[o]); }
+                    for (int o = 0; o < ears.Length; o++) { ears[o].Hear(heard[o]); front[o] = InFront(placed[o]); }
                     sorter.Sort(ears, front);
                     if (n == 0) continue;
                     BitConverter.GetBytes(n).CopyTo(head, 0);
                     head[4] = (byte)placed.Count;
-                    for (int o = 0; o < placed.Count; o++) { Describe(placed[o], head, 5 + o * 5); head[9 + o * 5] = (byte)ears[o].Kind; }
+                    for (int o = 0; o < placed.Count; o++) { Describe(placed[o], heard[o], head, 5 + o * 5); head[9 + o * 5] = (byte)ears[o].Kind; }
                     spectrum.Write(head, head.Length - Spectrum.Bars);
                     output.Write(head, 0, head.Length);
                     output.Write(bytes, 0, n);
@@ -112,13 +119,13 @@ namespace SimplePlayer
             }
         }
 
-        static void Describe(Source s, byte[] b, int at)
+        static void Describe(Source s, float[] sound, byte[] b, int at)
         {
             var p = s.Position / Listener.EnvironmentSize;
             b[at] = Place(p.X); b[at + 1] = Place(p.Y); b[at + 2] = Place(p.Z);
             double power = 0;
-            float[] sound = Sound(s);
-            if (sound != null) { foreach (float v in sound) power += v * v; power /= sound.Length; }
+            foreach (float v in sound) power += v * v;
+            power /= sound.Length;
             double db = 10 * Math.Log10(power + 1e-12);        // -54 dB and below is silence, -9 dB is full size
             b[at + 3] = (byte)(255 * Math.Max(0, Math.Min(1, (db + 54) / 45)));
         }
@@ -127,11 +134,23 @@ namespace SimplePlayer
             var p = s.Position / Listener.EnvironmentSize;
             return Math.Abs(p.X) < 0.15f && p.Z > 0.7f && p.Y < 0.3f;
         }
-        static float[] Sound(Source s)
+        // One whole frame, in small steps: left and right, plus every object's own sound.
+        static void RenderFrame(Listener listener, IReadOnlyList<Source> objects, float[][] sounds, float[] left, float[] right)
         {
-            float[] sound = s.Rendered == null || s.Rendered.Channels == 0 ? null : s.Rendered[0];
-            return sound == null || sound.Length == 0 ? null : sound;
+            for (int at = 0; at < left.Length; at += Step)
+            {
+                float[] block = listener.Render();
+                int channels = block.Length / Step;            // left and right are the first two of several channels
+                for (int s = 0; s < Step; s++) { left[at + s] = block[s * channels]; right[at + s] = block[s * channels + 1]; }
+                for (int o = 0; o < sounds.Length; o++)
+                {
+                    var made = objects[o].Rendered;
+                    if (made != null && made.Channels > 0 && made[0].Length == Step) Array.Copy(made[0], 0, sounds[o], at, Step);
+                    else Array.Clear(sounds[o], at, Step);
+                }
+            }
         }
+
         static byte Place(float v) { return (byte)(sbyte)Math.Round(127 * Math.Max(-1f, Math.Min(1f, v))); }
 
         static void Put(byte[] b, ref int n, float v)
