@@ -1,20 +1,34 @@
 name: iPhone app
 on:
-  push: { branches: [ios], paths: [ios/**, mac/Sources/**, mac/test-sounds.sh, src/**, lib/**, .github/workflows/ios.yml] }
+  push:
+    branches: [ios]
+    tags: [ios-v*]
+    paths: [ios/**, mac/Sources/**, mac/test-sounds.sh, src/**, lib/**, .github/workflows/ios.yml]
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
+  # Runs on two kinds of Macs, because GitHub is sometimes short of one of them. For a tag, the first to finish publishes the beta.
   install-file:
-    runs-on: macos-latest
-    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { mac: [macos-latest, macos-15-intel] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 10.0.x }
       - run: bash ios/build.sh && ls -la ios/build ios/build/SimplePlayer.app && file ios/build/SimplePlayer.app/SimplePlayer ios/build/SimplePlayer.app/Frameworks/decoder.framework/decoder && otool -L ios/build/SimplePlayer.app/Frameworks/decoder.framework/decoder
       - uses: actions/upload-artifact@v4
-        with: { name: SimplePlayer-iphone, path: ios/build/SimplePlayer.ipa }
+        with: { name: "SimplePlayer-iphone-${{ matrix.mac }}", path: ios/build/SimplePlayer.ipa }
+      - name: Publish the beta
+        if: startsWith(github.ref, 'refs/tags/')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then echo "Already published"; exit 0; fi
+          printf '\nSHA-256: `%s`\n' "$(shasum -a 256 ios/build/SimplePlayer.ipa | cut -d' ' -f1)" >> ios/release-notes.md
+          gh release create "$GITHUB_REF_NAME" ios/build/SimplePlayer.ipa --title "Simple Player for iPhone 1.0.0 beta 1" --notes-file ios/release-notes.md --prerelease --latest=false --verify-tag
   test:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
