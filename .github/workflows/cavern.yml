@@ -1,5 +1,6 @@
-# Builds the two Cavern files in lib/ from its public source: version 2.1 plus two of its own later fixes,
+# Builds the two Cavern files in lib/ from its public source: version 2.1 plus its own later fixes,
 # which aren't in a published version yet.
+#   f9070ccc9  Reintroduce the sparse JOC warning (one line the last fix builds on)
 #   abfa47423  Fix JOC matrix mapping using pb
 #   a989b1563  Restore sparse JOC decoding and correct band predictors
 name: Cavern library
@@ -18,7 +19,7 @@ jobs:
       - name: Add the two fixes
         working-directory: cavern
         run: |
-          for c in abfa47423 a989b1563; do
+          for c in f9070ccc9 abfa47423 a989b1563; do
             full=$(curl -sSf -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/VoidXH/Cavern/commits/$c | jq -r .sha)
             git fetch -q --depth 2 origin "$full"
             git diff "$full^" "$full" -- Cavern.Format/Decoders Cavern.Format/Renderers | git apply --verbose --ignore-whitespace
