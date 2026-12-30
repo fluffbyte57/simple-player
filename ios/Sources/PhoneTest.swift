@@ -8,7 +8,13 @@ enum PhoneTest {
     static let openPlayer = Notification.Name("test.open"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide")
     nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
-    static func shot(_ name: String) async { say("SHOT \(name)"); await wait(4) }
+    // Asks the build machine for a screenshot and waits until it has been taken
+    static func shot(_ name: String) async {
+        say("SHOT \(name)")
+        let done = Playlist.music.appendingPathComponent("shot-\(name)")
+        for _ in 0..<150 where !FileManager.default.fileExists(atPath: done.path) { await wait(0.2) }
+        try? FileManager.default.removeItem(at: done)
+    }
 
     static func runIfAsked(_ p: Player) {
         guard CommandLine.arguments.contains("--selftest") else { return }
@@ -26,7 +32,7 @@ enum PhoneTest {
                 let path = s.id
                 let (frames, spread) = await Task.detached { () -> (Int, Int) in
                     var n = 0, loud = 0
-                    NativeDecoder.scenes(path, from: 0) { head in n += 1; if head.count > 8 && head[8] > 90 { loud += 1 }; return true }
+                    NativeDecoder.scenes(path, from: 0) { head in n += 1; if stride(from: 8, to: head.count - 48, by: 5).contains(where: { head[$0] > 90 }) { loud += 1 }; return true }
                     return (n, loud)
                 }.value
                 check(frames > 200 && spread > 100, "\(name): unpacked \(frames) frames, sound heard in \(spread)")
@@ -47,8 +53,11 @@ enum PhoneTest {
             let list = p.create("Self test", Array(songs.prefix(3)))
             let text = (try? String(contentsOf: list.url, encoding: .utf8)) ?? ""
             check(Playlist.load(list.url)?.songs == songs.prefix(3).map(\.id) && text.contains("../01 alac.m4a") && !text.contains("/var/"), "playlist survives the app moving")
-            check(History.shared.all.reduce(0) { $0 + $1.seconds } > 10, "listening time was counted: \(Int(History.shared.all.reduce(0) { $0 + $1.seconds })) s in \(History.shared.all.count) songs")
-            p.repeats = .off; p.start(songs[0], from: songs); p.playNext([songs[4]]); p.playLast([songs[1]])
+            let long = songs.first { $0.url.lastPathComponent.hasPrefix("11") }!
+            func total() -> Double { History.shared.all.filter { $0.title == long.title }.reduce(0) { $0 + $1.seconds } }
+            let before = total(); p.repeats = .off; p.start(long, from: songs); await wait(4); p.seek(30); await wait(4); p.av.pause(); await wait(0.5)
+            let counted = total() - before; check(counted > 6 && counted < 9, "8 seconds of listening with a jump in it counts as \(String(format: "%.1f", counted)) s")
+            p.repeats = .off; p.repeats = .one; p.start(long, from: songs); p.playNext([songs[4]]); p.playLast([songs[1]])
             await shot("1-songs")
             NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
             NotificationCenter.default.post(name: show, object: "Cover"); await shot("2-player")
@@ -63,7 +72,8 @@ enum PhoneTest {
             if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { say("rotate: \($0.localizedDescription)") } }
             await wait(2); await shot("7-fancy-wide")
             p.delete(list)
-            say("SHOT done"); await wait(1)
+            if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+            p.volume = 0.3; p.start(long, from: songs); await wait(1.5); await shot("a-island")
             say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED")
         }
     }

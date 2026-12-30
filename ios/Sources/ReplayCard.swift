@@ -60,7 +60,7 @@ struct ReplayCard: View {
             title("You listened for")
             count(Int(s.seconds / 60)).padding(.top, 6)
             Text("minutes").font(.system(size: 34, weight: .bold, design: .rounded))
-            Text("That's \(Int(s.seconds / 3600).formatted()) hours\(s.seconds >= 172_800 ? ", or \(String(format: "%.1f", s.seconds / 86400)) days without stopping" : "").").font(.title3).opacity(0.9).padding(.top, 14)
+            Text("That's \(Int(s.seconds / 3600).formatted()) hours\(s.seconds >= 172_800 ? ", or \((s.seconds / 86400).formatted(.number.precision(.fractionLength(0...1)))) days without stopping" : "").").font(.title3).opacity(0.9).padding(.top, 14)
             Spacer()
             HStack { fact("\(s.plays.formatted())", "plays"); fact("\(s.songs.count.formatted())", s.songs.count == 1 ? "song" : "songs"); fact("\(s.artists.count.formatted())", s.artists.count == 1 ? "artist" : "artists") }
             mark
@@ -170,7 +170,7 @@ struct ReplayCard: View {
 
     private func cover(_ path: String?, round: Bool = false) -> some View {
         Color.clear.aspectRatio(1, contentMode: .fit).overlay {
-            if let i = art[path ?? ""] { Image(uiImage: i).resizable().aspectRatio(contentMode: .fill) } else { ZStack { Color.white.opacity(0.15); Image(systemName: "music.note").font(.system(size: 44)).opacity(0.6) } }
+            if let i = art[path ?? ""] { Image(uiImage: i).resizable().aspectRatio(contentMode: .fill) } else { ZStack { Color(uiColor: palette.main); Color.black.opacity(0.2); Image(systemName: "music.note").font(.system(size: 34)).opacity(0.7) } }
         }.clipShape(RoundedRectangle(cornerRadius: round ? 400 : 16)).shadow(color: .black.opacity(0.35), radius: 18, y: 8).frame(maxWidth: 330).frame(maxWidth: .infinity)
     }
     private func stack(_ paths: [String]) -> some View {

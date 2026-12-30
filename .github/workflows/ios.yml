@@ -53,7 +53,8 @@ jobs:
           DONE=""; mkdir -p /tmp/cards
           for i in $(seq 600); do
             N=$(grep -a 'TEST SHOT' /tmp/test.txt | tail -1 | tr -d '\r' | awk '{print $3}') || true
-            if [ -n "$N" ] && [ "$N" != "$DONE" ]; then sleep 1.2; xcrun simctl io "$ID" screenshot "/tmp/$N.png" > /dev/null 2>&1; DONE="$N"; fi
+            if [ -n "$N" ] && [ "$N" != "$DONE" ]; then sleep 1; [ "$N" != a-island ] || { xcrun simctl launch "$ID" com.apple.Preferences > /dev/null 2>&1; sleep 4; }
+              xcrun simctl io "$ID" screenshot "/tmp/$N.png" > /dev/null 2>&1; touch "$DATA/Documents/shot-$N"; DONE="$N"; fi
             grep -qaE 'ALL PASSED|[0-9] FAILED' /tmp/test.txt && break; sleep 0.4
           done
           cp "$DATA/Documents/test-cards/"* /tmp/cards/ 2>/dev/null || true
@@ -62,4 +63,4 @@ jobs:
           grep -qa 'ALL PASSED' /tmp/test.txt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: test-pictures, path: "/tmp/[0-9]-*.png\n/tmp/cards/*", if-no-files-found: ignore }
+        with: { name: test-pictures, path: "/tmp/[0-9a]-*.png\n/tmp/cards/*", if-no-files-found: ignore }

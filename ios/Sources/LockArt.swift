@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import MediaPlayer
 import UIKit
 
@@ -9,7 +10,7 @@ enum LockArt {
     private static var made: [String: Any] = [:]            // the system wants the same object back for the same song
     private static let work = DispatchQueue(label: "lock art", qos: .utility)
     private static let folder: URL = {
-        let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("lockart-1")
+        let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("lockart-2")
         try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
         return f
     }()
@@ -19,7 +20,7 @@ enum LockArt {
         let key = Covers.key(song)
         lock.lock(); defer { lock.unlock() }
         if let art = made[key] { return [MPNowPlayingInfoProperty3x4AnimatedArtwork: art] }
-        let art = MPMediaItemAnimatedArtwork(artworkID: "simple-player-1-" + key, previewImageRequestHandler: { (size: CGSize, done: @escaping (UIImage?) -> Void) in
+        let art = MPMediaItemAnimatedArtwork(artworkID: "simple-player-2-" + key, previewImageRequestHandler: { (size: CGSize, done: @escaping (UIImage?) -> Void) in
             Task.detached { done(await still(song, size)) }
         }, videoAssetFileURLRequestHandler: { (_: CGSize, done: @escaping (URL?) -> Void) in
             Task.detached { done(await video(song)) }
@@ -44,11 +45,11 @@ enum LockArt {
     static func video(_ song: Song) async -> URL? {
         let file = folder.appendingPathComponent(Covers.key(song) + ".mp4")
         if FileManager.default.fileExists(atPath: file.path) { return file }
-        guard let cover = await Library.cover(song.url) else { return nil }
+        guard await MainActor.run(body: { UIApplication.shared.applicationState == .active }), let cover = await Library.cover(song.url) else { return nil }
         return await withCheckedContinuation { reply in work.async { reply.resume(returning: make(cover, file)) } }
     }
 
-    static let seconds = 8, rate = 24
+    static let seconds = 8, rate = 15           // the movement is so slow that more frames wouldn't show
 
     private static func make(_ cover: UIImage, _ file: URL) -> URL? {
         if FileManager.default.fileExists(atPath: file.path) { return file }
@@ -98,15 +99,15 @@ enum LockArt {
             guard let cg = cover.cgImage else { return nil }
             let space = CGColorSpaceCreateDeviceRGB(), info = CGImageAlphaInfo.premultipliedLast.rawValue
 
-            // Background: the cover shrunk to almost nothing and blown up again is a perfect soft blur
             func canvas(_ w: Int, _ h: Int) -> CGContext? { let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info); c?.interpolationQuality = .high; return c }
-            guard let tiny = canvas(7, 7) else { return nil }
-            tiny.draw(cg, in: CGRect(x: 0, y: 0, width: 7, height: 7))
-            guard let speck = tiny.makeImage(), let mid = canvas(40, 40) else { return nil }
-            mid.draw(speck, in: CGRect(x: -3, y: -3, width: 46, height: 46))
-            guard let soft = mid.makeImage(), let big = canvas(400, 400) else { return nil }
-            big.draw(soft, in: CGRect(x: 0, y: 0, width: 400, height: 400))
-            guard let b = big.makeImage() else { return nil }
+
+            // Background: the cover, very softly blurred. Small is enough, and it works without the graphics chip, which is off limits in the background.
+            guard let small = canvas(240, 240) else { return nil }
+            small.draw(cg, in: CGRect(x: 0, y: 0, width: 240, height: 240))
+            guard let start = small.makeImage() else { return nil }
+            let area = CGRect(x: 0, y: 0, width: 240, height: 240)
+            let blurred = CIImage(cgImage: start).clampedToExtent().applyingGaussianBlur(sigma: 30).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.25, kCIInputBrightnessKey: -0.03]).cropped(to: area)
+            guard let b = CIContext(options: [.useSoftwareRenderer: true]).createCGImage(blurred, from: area) else { return nil }
             back = b
 
             // The cover itself, with edges that fade away
@@ -125,7 +126,7 @@ enum LockArt {
 
         func draw(_ c: CGContext, _ t: Double) {
             let w = Double(width), h = Double(height), a = t * 2 * .pi
-            c.interpolationQuality = .low
+            c.interpolationQuality = .medium                 // smooth when blown up this far
             c.saveGState()
             c.translateBy(x: w / 2 + sin(a) * w * 0.06, y: h / 2 + cos(a) * h * 0.05)
             c.rotate(by: sin(a) * 0.16)

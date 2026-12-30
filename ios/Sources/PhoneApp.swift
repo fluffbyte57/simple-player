@@ -33,7 +33,7 @@ struct RootView: View {
         .fullScreenCover(isPresented: $open) { NowPlaying() }
         .onChange(of: player.current) { _ in
             // Lock screen videos can only be made while the app is open, so the next few are made ahead
-            if UIApplication.shared.applicationState == .active, let c = player.current { LockArt.prepare([c] + player.upNext.prefix(3).map(\.song)) }
+            if UIApplication.shared.applicationState == .active, let c = player.current { LockArt.prepare([c] + player.upNext.prefix(2).map(\.song)) }
         }
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         #if DEBUG
