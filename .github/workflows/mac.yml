@@ -25,8 +25,8 @@ jobs:
           tone 44100 2 "FLAC tone" "03 flac.flac"
           tone 44100 2 "MP3 tone" "04 mp3.mp3" -b:a 192k
           tone 44100 2 "AAC tone" "05 aac.m4a" -c:a aac -b:a 192k
-          tone 48000 6 "Surround tone" "06 surround.m4a" -c:a eac3 -b:a 448k
-          tone 48000 6 "Raw surround" "07 raw.ec3" -c:a eac3 -b:a 448k
+          tone 48000 6 "Surround tone" "06 surround.m4a" -c:a eac3 -b:a 448k -f mp4
+          tone 48000 6 "Raw surround" "07 raw.ec3" -c:a eac3 -b:a 448k -f eac3
           tone 48000 2 "WAV 100% #1" "08 wav 100% #1.wav" -c:a pcm_s24le
           printf 'not music at all' > "09 broken.m4a"
           printf '[ti:x]\n[00:01.00]first line\n[00:03.00]second line\n[00:05.00]third line\n' > "01 alac.lrc"

@@ -40,11 +40,13 @@ final class Delegate: NSObject, NSApplicationDelegate {
         guard player == nil else { return }
         player = p
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-            MainActor.assumeIsolated {
-                if e.keyCode == 53 && p.fancy { p.setFancy(false); return nil }                                                   // Esc
-                if e.keyCode == 49 && p.current != nil && !(e.window?.firstResponder is NSText) && e.modifierFlags.intersection([.command, .control, .option]).isEmpty { p.toggle(); return nil }     // Space
-                return e
+            let key = e.keyCode, plain = e.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            let used = MainActor.assumeIsolated { () -> Bool in
+                if key == 53 && p.fancy { p.setFancy(false); return true }                                                        // Esc
+                if key == 49 && plain && p.current != nil && !(NSApp.keyWindow?.firstResponder is NSText) { p.toggle(); return true }       // Space
+                return false
             }
+            return used ? nil : e
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { p.fancy = false } }
     }
