@@ -2,7 +2,7 @@
 
 A small, no-fuss music player for the songs on your own computer. It shows what quality they really are, and plays Dolby Atmos in 3D.
 
-**[Download for Windows](../../releases/latest)** · Mac version: see the [`mac` branch](../../tree/mac)
+**[Download for Windows](../../releases/latest)** · **[Mac beta](../../releases/tag/mac-v1.0.0-beta.1)** (code on the [`mac` branch](../../tree/mac))
 
 ## What it does
 
