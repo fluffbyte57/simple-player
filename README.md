@@ -2,7 +2,7 @@
 
 A small, no-fuss music player for the songs on your own computer. It shows what quality they really are, and plays Dolby Atmos in 3D.
 
-**[Download for Windows](../../releases/latest)** · Mac version: see the [`mac` branch](../../tree/mac)
+**You are on the Mac branch.** For the Windows download, see [Releases](../../releases/latest).
 
 ## What it does
 
@@ -15,6 +15,31 @@ A small, no-fuss music player for the songs on your own computer. It shows what 
 - Search, shuffle, repeat, media keys
 
 It plays ALAC, FLAC, WAV, MP3, AAC, WMA and Dolby Digital Plus. No music is included.
+
+## Mac
+
+> **Work in progress:** this version is still being built and tested.
+
+This branch holds the Mac version, in [`mac/`](mac). It's a native app for macOS 13 or later, on Apple silicon and Intel.
+
+It looks and works like the Windows version, with one difference: Dolby Atmos is played by the Mac's own Dolby decoder, so it uses Apple's Spatial Audio on headphones that support it. The 3D room still reads every sound's position from the song itself.
+
+WMA and Ogg files don't play on the Mac.
+
+### Build it
+
+You need Xcode (or its command line tools) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
+
+```bash
+bash mac/build.sh
+open "mac/build/Simple Player.app"
+```
+
+Every push to this branch is also built and tested by [GitHub Actions](../../actions/workflows/mac.yml). When signed in to GitHub, you can download the finished app from the newest run, under **Artifacts**.
+
+### Opening a downloaded copy
+
+The app isn't signed with a paid Apple developer account, so macOS blocks it the first time. Try to open it once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 
 ## Windows
 
