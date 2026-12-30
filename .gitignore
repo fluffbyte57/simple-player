@@ -1,0 +1,33 @@
+# Never commit music, lyrics, playlists or cover art
+*.m4a
+*.mp4
+*.mp3
+*.flac
+*.wav
+*.aac
+*.ec3
+*.eac3
+*.ac3
+*.wma
+*.ogg
+*.opus
+*.aiff
+*.caf
+*.lrc
+*.m3u
+*.m3u8
+*.jpg
+*.jpeg
+*.png
+*.webp
+
+# Build output: the app itself goes in Releases
+*.exe
+*.dmg
+*.zip
+*.app/
+bin/
+obj/
+.build/
+build/
+.DS_Store
