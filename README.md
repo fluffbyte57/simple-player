@@ -54,6 +54,6 @@ No music is included. These stores sell files you can keep:
 
 The code is under the [MIT License](LICENSE).
 
-Atmos decoding uses [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu), which has [its own terms](lib/Cavern%20licence.md). Because of those, the app as a whole can be shared for free but not sold.
+Atmos decoding uses [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu), which has [its own terms](lib/Cavern%20licence.md). The copy here is version 2.1 plus three of its later changes, [built from its source](.github/workflows/cavern.yml). Because of those, the app as a whole can be shared for free but not sold.
 
 Not affiliated with Dolby or Apple.
