@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 
 // Finds songs and reads their tags and quality.
