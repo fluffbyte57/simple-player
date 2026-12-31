@@ -210,7 +210,22 @@ final class Player: ObservableObject {
         load(queue[i].song)
     }
     // Positions here count from the song after the current one.
-    func removeUpNext(_ at: IndexSet) { queue.remove(atOffsets: IndexSet(at.map { $0 + place + 1 })) }
+    func removeUpNext(_ at: IndexSet) { let list = upNext; removeQueued(Set(at.filter(list.indices.contains).map { list[$0].id })) }
+    // By name instead of by position: the song may have changed while the list was open
+    func removeQueued(_ ids: Set<UUID>) {
+        let gone = upNext.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        queue = Array(queue[...place]) + upNext.filter { !ids.contains($0.id) }
+        // Turning shuffle on or off builds the queue again, and what was removed shouldn't come back then
+        for q in gone where q.kind == .list && q.song != current && !queue.contains(where: { $0.kind == .list && $0.song == q.song }) { source.removeAll { $0 == q.song } }
+    }
+    func reorderUpNext(_ ids: [UUID]) {
+        let rank = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a }), list = upNext
+        guard place < queue.count, list.allSatisfy({ rank[$0.id] != nil }) else { return }
+        queue = Array(queue[...place]) + list.sorted { rank[$0.id]! < rank[$1.id]! }
+    }
+    // Speaks up when the songs after this one change, and only then
+    var queueChanged: AnyPublisher<[QueueItem], Never> { $queue.combineLatest($place) { q, p in p + 1 < q.count ? Array(q[(p + 1)...]) : [] }.debounce(for: .milliseconds(20), scheduler: DispatchQueue.main).eraseToAnyPublisher() }
     func moveUpNext(_ from: IndexSet, _ to: Int) { queue.move(fromOffsets: IndexSet(from.map { $0 + place + 1 }), toOffset: to + place + 1) }
     func forget(_ song: Song) {
         let before = queue[..<min(place, queue.count)].filter { $0.song == song }.count

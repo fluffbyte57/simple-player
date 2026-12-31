@@ -62,7 +62,7 @@ struct NowPlaying: View {
         .background(CoverGlow())
         .sheet(item: $artist) { a in NavigationStack { ArtistPage(name: a.name).navigationDestination(for: Smart.self) { SongList(list: nil, smart: $0) }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { artist = nil } } } } }
         .sheet(item: $card) { LyricSheet($0) }
-        .sheet(isPresented: $queue) { UpNext().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $queue) { UpNext(player).presentationDetents([.medium, .large]) }
         // Messages show up here while the player is open; from the page below they would close it
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
@@ -188,13 +188,21 @@ struct PhoneFancy: View {
 }
 
 // What plays after this song. Drag to reorder, swipe to remove, tap to jump.
+// It looks at the queue only, not at the whole player: that changes ten times a second while music plays, and the list
+// would be drawn again each time, right under the finger that's swiping.
 struct UpNext: View {
-    @EnvironmentObject var player: Player
+    let player: Player
+    @State private var items: [QueueItem]
     @Environment(\.dismiss) private var dismiss
+    init(_ p: Player) { player = p; _items = State(initialValue: p.upNext) }
+
     var body: some View {
+        #if DEBUG
+        let _ = UpNext.drawn += 1
+        #endif
         NavigationStack {
             List {
-                ForEach(player.upNext) { q in
+                ForEach(items) { q in
                     Button { player.jump(to: q) } label: {
                         HStack(spacing: 12) {
                             Thumb(song: q.song, size: 42)
@@ -204,13 +212,17 @@ struct UpNext: View {
                         }
                     }.listRowBackground(Color.clear)
                 }
-                .onDelete { player.removeUpNext($0) }
-                .onMove { player.moveUpNext($0, $1) }
+                .onDelete { at in let gone = Set(at.map { items[$0].id }); items.remove(atOffsets: at); player.removeQueued(gone) }
+                .onMove { from, to in items.move(fromOffsets: from, toOffset: to); player.reorderUpNext(items.map(\.id)) }
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
-            .overlay { if player.upNext.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
+            .overlay { if items.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
             .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
+        .onReceive(player.queueChanged) { now in if now.map(\.id) != items.map(\.id) { withAnimation { items = now } } }
     }
+    #if DEBUG
+    static var drawn = 0
+    #endif
 }
