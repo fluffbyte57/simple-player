@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 // Finds music from what somebody says: a title, an artist, "my top song", or a few half-remembered words of the lyrics.
@@ -214,6 +215,7 @@ extension Player {
         let songs = f.songs(self)
         guard let first = songs.first else { return false }
         bySiri = true; defer { bySiri = false }
+        if slot == .now { try? AVAudioSession.sharedInstance().setActive(true) }      // not done yet when Siri started the app
         switch slot {
         case .next: playNext(songs)
         case .last: playLast(songs)
