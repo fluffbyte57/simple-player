@@ -27,6 +27,7 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tabNumber) {
             tab(NavigationStack { SongList(list: nil) }).tabItem { Label("Songs", systemImage: "music.note") }.tag(0)
+            tab(NavigationStack { ArtistList() }).tabItem { Label("Artists", systemImage: "music.mic") }.tag(3)
             tab(NavigationStack { Playlists() }).tabItem { Label("Playlists", systemImage: "music.note.list") }.tag(1)
             tab(NavigationStack { ReplayHome() }).tabItem { Label("Replay", systemImage: "chart.bar.fill") }.tag(2)
         }

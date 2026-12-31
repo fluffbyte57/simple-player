@@ -14,6 +14,9 @@ struct Cat: View {
     @State private var jumped = Date.distantPast
     @State private var talk = 0
 
+    @ObservedObject private var marks = Marks.shared
+    @State private var heartWas = ""
+    private var heart: String { player.current.map { (marks.liked($0) ? "y" : "n") + $0.id } ?? "" }     // changes with the song and with the heart
     private var mood: Mood { needle.scratching ? .shocked : !player.playing ? .nap : bed.on ? .sleepy : .awake }
 
     var body: some View {
@@ -43,6 +46,11 @@ struct Cat: View {
             let b = await Pulse.of(song.url)
             if !Task.isCancelled { beats = b }
         }
+        .onChange(of: heart) { new in
+            defer { heartWas = new }
+            if new.hasPrefix("y"), heartWas.dropFirst() == new.dropFirst() { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { says = ["Good taste. I taught you that.", "Liked! I like it too.", "Purr.", "Finally. I've been waiting for you to do that."].randomElement()! }; jumped = Date(); talk += 1 }
+        }
+        .onAppear { heartWas = heart }
         .task(id: talk) {
             guard talk > 0 else { return }
             try? await Task.sleep(nanoseconds: 3_200_000_000)
@@ -165,11 +173,11 @@ final class Bedtime: ObservableObject {
     func start(_ p: Player, minutes: Double?) {
         stop()
         player = p
-        if let minutes { until = Date().addingTimeInterval(minutes * 60) } else { afterSong = true }
+        if let minutes { until = Date().addingTimeInterval(minutes * 60) } else { afterSong = true; p.holdEnd = true }
         let c = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
         RunLoop.main.add(c, forMode: .common); clock = c
     }
-    func stop() { clock?.invalidate(); clock = nil; until = nil; afterSong = false; player?.drowsy = 1 }
+    func stop() { clock?.invalidate(); clock = nil; until = nil; afterSong = false; player?.drowsy = 1; player?.holdEnd = false }
 
     private func check() {
         guard let p = player else { return stop() }

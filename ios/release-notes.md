@@ -1,10 +1,17 @@
-**Karaoke and lyric cards.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
+**A real crossfade, likes and artists.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.6.1**
+**New in 1.7.0**
+- **A real crossfade:** the end of one song now plays under the start of the next. Choose 3, 6 or 10 seconds under **...**.
+- **Like songs** with the heart in the player, or by swiping a song to the left. They're collected in **Liked**.
+- **Playlists that make themselves:** Liked, Most Played and Dolby Atmos, at the top of Playlists.
+- **Artists** have their own tab, with their top songs, albums and a shuffle button. Tap the artist's name in the player to go there.
+- **Only the voice:** the karaoke slider goes both ways now. Left is only the music, right is only the singer.
+
+**From 1.6.1**
 - The player no longer closes when a message appears, for example about the battery.
 
 **From 1.6.0**
-- **Karaoke:** open the lyrics and tap the microphone. The app takes the voice out while the song plays, and a slider brings back as much of it as you like. It all happens on your iPhone, without internet.
+- **Karaoke:** open the lyrics and tap the microphone. The app takes the voice out while the song plays, and a slider sets the balance. It all happens on your iPhone, without internet.
 - **Two ways to do it,** under **... > Karaoke**: *Best quality* (a model made for music) or *Apple* (the voice isolation that's part of iOS, which works well for one singer but leaves choirs in).
 - Karaoke needs more than 20% battery or a charger, and it's off in Low Power Mode or when the iPhone gets hot. Dolby Atmos songs play in stereo while it's on.
 - **Lyric cards:** hold a lyric line, pick up to five lines and a look, and share the picture. The cat can come along.
@@ -36,7 +43,7 @@
 
 Most `.lrc` files only have a time for each line, so the app works out the words from the pace of the song. That's close, not perfect. If a file has a time for each word (`<00:12.34>`), the app uses those.
 
-**From 1.3.0:** playlist icons. **From 1.2.0:** a smoother visualizer, Liquid Glass buttons and fade out between songs (**...** in the player).
+**From 1.3.0:** playlist icons. **From 1.2.0:** a smoother visualizer, Liquid Glass buttons.
 
 **Install it from your computer** (a free Apple ID is enough)
 1. Download `SimplePlayer.ipa` below.

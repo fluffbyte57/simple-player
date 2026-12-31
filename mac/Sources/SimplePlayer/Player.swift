@@ -32,8 +32,12 @@ final class Player: ObservableObject {
     @Published var shuffle = false { didSet { buildQueue(); UserDefaults.standard.set(shuffle, forKey: "shuffle") } }
     @Published var repeats = Repeat.off { didSet { UserDefaults.standard.set(repeats.rawValue, forKey: "repeat") } }
     @Published var volume = 0.7 { didSet { setLoudness(); UserDefaults.standard.set(volume, forKey: "volume") } }
-    @Published var fade = 0.0 { didSet { fadeNow(av.currentTime().seconds); UserDefaults.standard.set(fade, forKey: "fade") } }     // seconds of fading out at the end of a song; 0 is off
-    private var fading = 1.0                                // how far the fade has got: 1 is full sound, 0 is silent
+    @Published var fade = 0.0 { didSet { if tail?.started != true { dropTail() }; UserDefaults.standard.set(fade, forKey: "fade") } }     // how many seconds one song blends into the next; 0 is off
+    private var fading = 1.0                                // how far this song has faded in: 1 is full sound, 0 is silent
+    private var incoming = 0.0                              // how long that takes, in seconds
+    private var tail: Tail?, blending = false               // the end of the last song, while the next one has begun
+    var holdEnd = false                                     // stay on this song until it's over (sleep timer)
+    var tailMade: ((AVPlayerItem) -> Void)?                 // karaoke needs to work on that one too
     var dragging = false                                    // the position slider is being held
 
     let av = AVPlayer()
@@ -68,7 +72,7 @@ final class Player: ObservableObject {
         setLoudness()
         av.actionAtItemEnd = .pause
         av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { if let self, self.fade > 0 || self.fading < 1 { self.fadeNow(t.seconds) } }
+            MainActor.assumeIsolated { if let self, self.fade > 0 || self.fading < 1 { self.crossfade(t.seconds) } }
         }
         room.now = { [weak self] in self?.soundsNow() }
         room.spectrum = { [weak self] in guard let self, let feed = self.feed else { return nil }; return feed.spectrum(self.av.currentTime().seconds) }
@@ -77,6 +81,7 @@ final class Player: ObservableObject {
             guard let self else { return }
             self.playing = s != .paused
             if s == .playing { self.skipped = 0 } else if s == .paused { self.keepPosition() }
+            self.tailFollows()
             self.tellMac()
         }.store(in: &watching)
         av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
@@ -238,7 +243,8 @@ final class Player: ObservableObject {
         lastTick = 0
         current = song
         problem = nil; position = start ?? 0; resumeAt = start; length = song.duration; lyricIndex = -1
-        fading = 1; fadeNow(0); setLoudness()
+        if !blending { dropTail(); incoming = 0 }
+        fading = blending ? 0 : 1; setLoudness()
         lyrics = Lyrics.forSong(song.url)
         feed?.stop()
         feed = song.atmos == true && roomShown ? SceneFeed(song) : nil
@@ -274,22 +280,98 @@ final class Player: ObservableObject {
     }
 
     var drowsy = 1.0 { didSet { if drowsy != oldValue { setLoudness() } } }       // goes down to 0 when the sleep timer runs out
-    private func setLoudness() { let v = volume * sin(fading * .pi / 2) * drowsy; av.volume = Float(v * v) }     // squared sounds even to the ear
+    private func setLoudness() { av.volume = Float(loudness * sin(fading * .pi / 2)) }
+    private var loudness: Double { let v = volume * drowsy; return v * v }       // squared sounds even to the ear
 
-    // Quieter towards the end of a song, and a gentle start for the one that follows by itself.
-    private func fadeNow(_ t: Double) {
-        var level = 1.0
-        if fade > 0, length > fade * 2.5, t.isFinite {
-            level = max(0, min(1, (length - t) / fade))
-            if movedOnItsOwn { level = min(level, max(0, t / 1.2)) }
+    // MARK: Crossfade
+    // A second player takes over the end of the song, exactly in step, while this one starts the next song.
+
+    @MainActor final class Tail {
+        let player = AVPlayer(), song: Song
+        var ready = false, started = false, from = 0.0, length = 0.0, clock: Timer?
+        init(_ s: Song) { song = s }
+    }
+
+    private func crossfade(_ t: Double) {
+        guard t.isFinite else { return }
+        if incoming > 0 {
+            let level = max(0, min(1, t / incoming))
+            if level != fading { fading = level; setLoudness() }
+            if level >= 1 { incoming = 0 }
         }
-        if level != fading { fading = level; setLoudness() }
+        guard fade > 0, playing, !dragging, !holdEnd, repeats != .one, length > fade * 2.5, resumeAt == nil, av.currentItem?.status == .readyToPlay, place + 1 < queue.count || repeats == .all else { return }
+        let left = length - t
+        if tail == nil, left < fade + 12, left > 2 { prepareTail() }
+        if let x = tail, x.ready, !x.started, left <= fade, left > 1.5 { handOver(x) }
+    }
+
+    private func prepareTail() {
+        guard let song = current else { return }
+        let x = Tail(song), item = AVPlayerItem(url: song.url), at = length - fade
+        item.allowedAudioSpatializationFormats = .multichannel
+        tailMade?(item)
+        x.player.automaticallyWaitsToMinimizeStalling = false; x.player.actionAtItemEnd = .pause; x.player.volume = 0
+        x.player.replaceCurrentItem(with: item)
+        tail = x
+        Task {
+            for _ in 0..<100 where item.status == .unknown { try? await Task.sleep(nanoseconds: 50_000_000) }
+            guard tail === x, item.status == .readyToPlay, x.player.status == .readyToPlay else { return }
+            _ = await x.player.seek(to: CMTime(seconds: at, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero)
+            guard tail === x, x.player.rate == 0, item.status == .readyToPlay else { return }
+            _ = await x.player.preroll(atRate: 1)
+            x.ready = true
+        }
+    }
+
+    private func handOver(_ x: Tail) {
+        guard let item = av.currentItem, let base = item.timebase else { return }
+        x.started = true
+        let go = CMTimeAdd(item.currentTime(), CMTime(seconds: 0.15, preferredTimescale: 48000))
+        x.player.setRate(1, time: go, atHostTime: CMSyncConvertTime(go, from: base, to: CMClockGetHostTimeClock()))
+        Task {
+            try? await Task.sleep(nanoseconds: 230_000_000)
+            let now = av.currentTime().seconds, there = x.player.currentTime().seconds
+            guard tail === x, current == x.song, playing, x.player.rate > 0, abs(now - there) < 0.12 else { if tail === x { dropTail() }; return }
+            blendOffset = there - now
+            // Both play the same thing now, so nobody hears the swap
+            for i in 1...6 { let k = Double(i) / 6; av.volume = Float(loudness * (1 - k)); x.player.volume = Float(loudness * k); try? await Task.sleep(nanoseconds: 10_000_000) }
+            guard tail === x, current == x.song else { return }
+            x.from = av.currentTime().seconds; x.length = max(1, length - x.from - 0.1)
+            incoming = x.length; blending = true
+            step(1, byHand: false)
+            blending = false
+            let c = Timer(timeInterval: 1 / 30, repeats: true) { [weak self, weak x] _ in MainActor.assumeIsolated { if let self, let x { self.fadeTail(x) } } }
+            RunLoop.main.add(c, forMode: .common); x.clock = c
+        }
+    }
+    private(set) var blendOffset = 0.0                      // how well the two were in step, for the self test
+    var tailVolume: Float { tail?.started == true ? tail!.player.volume : 0 }
+
+    private func fadeTail(_ x: Tail) {
+        guard tail === x else { x.clock?.invalidate(); return }
+        let k = (x.player.currentTime().seconds - x.from) / x.length
+        if k >= 1 || !k.isFinite { dropTail() } else { x.player.volume = Float(loudness * cos(max(0, k) * .pi / 2)) }
+    }
+
+    private func dropTail() {
+        guard let x = tail else { return }
+        tail = nil; x.clock?.invalidate()
+        Task { let v = x.player.volume; for i in 1...5 where v > 0 { x.player.volume = v * Float(5 - i) / 5; try? await Task.sleep(nanoseconds: 12_000_000) }; x.player.pause(); x.player.replaceCurrentItem(with: nil) }
+    }
+
+    // Pausing stops both. Changing songs looks like a very short pause, so wait a moment first.
+    private func tailFollows() {
+        guard let x = tail, x.started, x.length > 0 else { return }
+        if playing { if x.player.rate == 0 { x.player.play() } } else {
+            Task { try? await Task.sleep(nanoseconds: 150_000_000); if !playing, tail === x { x.player.pause() } }
+        }
     }
 
     func seek(_ seconds: Double) {
         position = seconds
         // A song that is still being opened can't jump yet
         if let i = av.currentItem, i.status == .unknown { resumeAt = seconds; return }
+        if tail?.started == true { dropTail() }
         feed?.seek(seconds)
         av.seek(to: CMTime(seconds: seconds, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero) { _ in Task { @MainActor in self.tellMac() } }
     }

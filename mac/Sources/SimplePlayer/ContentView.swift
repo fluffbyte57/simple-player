@@ -282,7 +282,7 @@ struct BottomBar: View {
 }
 
 struct FadeChoices: View {
-    var body: some View { Text("No transition").tag(0.0); Text("Fade out, 3 seconds").tag(3.0); Text("Fade out, 6 seconds").tag(6.0); Text("Fade out, 10 seconds").tag(10.0) }
+    var body: some View { Text("No crossfade").tag(0.0); Text("Crossfade, 3 seconds").tag(3.0); Text("Crossfade, 6 seconds").tag(6.0); Text("Crossfade, 10 seconds").tag(10.0) }
 }
 
 // A hint of the cover's colours behind the controls, for the glass to pick up

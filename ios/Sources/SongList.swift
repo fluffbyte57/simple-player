@@ -4,7 +4,10 @@ import UniformTypeIdentifiers
 struct SongList: View {
     @EnvironmentObject var player: Player
     @ObservedObject private var marks = Marks.shared
-    let list: Playlist?                             // nil = all songs
+    let list: Playlist?                             // nil = all songs, or one of the lists that make themselves
+    var smart: Smart?
+    @State private var plays: [String: Int] = [:]
+    private var everything: Bool { list == nil && smart == nil }
     @State private var search = ""
     @State private var picking = false
     @State private var naming: Song?
@@ -15,7 +18,7 @@ struct SongList: View {
 
     private var songs: [Song] {
         var all: [Song]
-        if let live { all = live.songs.compactMap { player.library[$0] } } else {
+        if let live { all = live.songs.compactMap { player.library[$0] } } else if let smart { all = smart.songs(player, plays: plays) } else {
             all = player.library.values.sorted {
                 for (a, b) in [($0.artist, $1.artist), ($0.album, $1.album)] { let c = a.localizedStandardCompare(b); if c != .orderedSame { return c == .orderedAscending } }
                 return $0.trackNo != $1.trackNo ? $0.trackNo < $1.trackNo : $0.title.localizedStandardCompare($1.title) == .orderedAscending
@@ -27,7 +30,7 @@ struct SongList: View {
 
     var body: some View {
         // Pins go on top in Songs; a playlist keeps the order you gave it
-        let sorted = list == nil ? marks.sort(songs) : ([], songs), shown = sorted.0 + sorted.1
+        let sorted = everything ? marks.sort(songs) : ([], songs), shown = sorted.0 + sorted.1
         let big = search.isEmpty ? Array(sorted.0.prefix(Marks.most)) : []
         List {
             if !big.isEmpty { PinGrid(songs: big, play: { player.start($0, from: shown) }) { menu($0) }.listRowBackground(Color.clear).listRowSeparator(.hidden) }
@@ -39,7 +42,8 @@ struct SongList: View {
                         Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }.tint(.orange)
                     }
                     .swipeActions(edge: .trailing) {
-                        if list == nil { Button { player.togglePin(s) } label: { Label(marks.pinned(s) ? "Unpin" : "Pin", systemImage: marks.pinned(s) ? "pin.slash.fill" : "pin.fill") }.tint(.accent) }
+                        Button { withAnimation { marks.like(s, !marks.liked(s)) } } label: { Label(marks.liked(s) ? "Unlike" : "Like", systemImage: marks.liked(s) ? "heart.slash.fill" : "heart.fill") }.tint(Color(0xE5484D))
+                        if everything { Button { player.togglePin(s) } label: { Label(marks.pinned(s) ? "Unpin" : "Pin", systemImage: marks.pinned(s) ? "pin.slash.fill" : "pin.fill") }.tint(.accent) }
                         if let live { Button("Remove") { player.update(live) { $0.songs.removeAll { $0 == s.id } } }.tint(.red) }
                     }
             }
@@ -49,17 +53,18 @@ struct SongList: View {
         .background(Color(0x17191D))
         .scrollContentBackground(.hidden)
         .searchable(text: $search, prompt: "Search")
-        .navigationTitle(list?.name ?? "Songs")
+        .navigationTitle(list?.name ?? smart?.title ?? "Songs")
         .toolbar {
-            if let live, !live.songs.isEmpty {
+            if !everything, !shown.isEmpty {
                 Menu {
-                    Button("Play Next") { player.playNext(live.songs.compactMap { player.library[$0] }) }
-                    Button("Play Last") { player.playLast(live.songs.compactMap { player.library[$0] }) }
+                    Button("Play Next") { player.playNext(shown) }
+                    Button("Play Last") { player.playLast(shown) }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Queue this playlist")
             }
-            if list == nil { Button { picking = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add music") } else { EditButton() }
+            if everything { Button { picking = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add music") } else if list != nil { EditButton() }
         }
         .refreshable { await player.refresh() }
+        .onAppear { if smart == .mostPlayed { plays = History.shared.plays } }
         .overlay { if shown.isEmpty { empty } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .folder, .mpeg4Movie, .data], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { Task { await player.bringIn(urls) } }
@@ -83,15 +88,16 @@ struct SongList: View {
             Thumb(song: s)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    if list == nil && marks.pinned(s) { Image(systemName: "pin.fill").font(.caption2).foregroundColor(.accent).accessibilityLabel("Pinned") }
+                    if everything && marks.pinned(s) { Image(systemName: "pin.fill").font(.caption2).foregroundColor(.accent).accessibilityLabel("Pinned") }
                     Text(s.title).foregroundColor(s == player.current ? .accent : .primary)
+                    if smart != .liked && marks.liked(s) { Image(systemName: "heart.fill").font(.caption2).foregroundColor(Color(0xFF5A5F)).accessibilityLabel("Liked") }
                 }
                 Text(s.artist).font(.subheadline).foregroundColor(.secondary)
             }.lineLimit(1)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(s.atmos == true ? "Atmos" : s.hiRes ? "Hi-Res" : s.losslessText).foregroundColor(s.atmos == true || s.lossless ? .accent : .secondary)
-                Text(s.timeText).foregroundColor(.secondary)
+                if smart == .mostPlayed, let n = plays[Playlist.short(s.id)] { Text(n == 1 ? "1 play" : "\(n) plays").foregroundColor(.secondary) } else { Text(s.timeText).foregroundColor(.secondary) }
             }.font(.caption)
         }.contentShape(Rectangle())
     }
@@ -100,6 +106,7 @@ struct SongList: View {
         Section(s.fullQualityText) {
             Button { player.playNext([s]) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
             Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }
+            Button { withAnimation { marks.like(s, !marks.liked(s)) } } label: { Label(marks.liked(s) ? "Unlike" : "Like", systemImage: marks.liked(s) ? "heart.slash" : "heart") }
             Button { player.togglePin(s) } label: { Label(marks.pinned(s) ? "Unpin" : "Pin to top", systemImage: marks.pinned(s) ? "pin.slash" : "pin") }
             Menu("Add to playlist") {
                 ForEach(player.playlists.filter { $0.id != list?.id }) { p in Button(p.name) { player.add([s], to: p) } }
@@ -111,7 +118,7 @@ struct SongList: View {
 
     @ViewBuilder private var empty: some View {
         VStack(spacing: 14) {
-            if player.scanning { ProgressView(); Text("Reading your music...") } else if !search.isEmpty { Text("No songs match your search.") } else if list != nil {
+            if player.scanning { ProgressView(); Text("Reading your music...") } else if !search.isEmpty { Text("No songs match your search.") } else if let smart { Text(smart.empty) } else if list != nil {
                 Text("This playlist is empty.\nHold a song in Songs to add it.")
             } else {
                 Text("No music yet").font(.title3.weight(.semibold)).foregroundColor(.primary)
@@ -131,6 +138,7 @@ struct SongList: View {
 
 struct Playlists: View {
     @EnvironmentObject var player: Player
+    @ObservedObject private var marks = Marks.shared
     @State private var asking = false
     @State private var renaming: Playlist?
     @State private var styling: Playlist?
@@ -138,6 +146,14 @@ struct Playlists: View {
 
     var body: some View {
         List {
+            ForEach(Smart.shown, id: \.self) { s in
+                NavigationLink(value: s) {
+                    HStack(spacing: 14) {
+                        SmartIcon(list: s)
+                        VStack(alignment: .leading, spacing: 2) { Text(s.title).font(.headline); Text(note(s)).font(.subheadline).foregroundColor(.secondary) }.lineLimit(1)
+                    }
+                }.listRowBackground(Color.clear)
+            }
             ForEach(player.playlists) { p in
                 NavigationLink(value: p) {
                     HStack(spacing: 14) {
@@ -152,13 +168,21 @@ struct Playlists: View {
         .listStyle(.plain).background(Color(0x17191D)).scrollContentBackground(.hidden)
         .navigationTitle("Playlists")
         .navigationDestination(for: Playlist.self) { SongList(list: $0) }
+        .navigationDestination(for: Smart.self) { SongList(list: nil, smart: $0) }
         .toolbar { Button { name = ""; asking = true } label: { Image(systemName: "plus") }.accessibilityLabel("New playlist") }
-        .overlay { if player.playlists.isEmpty { Text("No playlists yet.\nTap + to make one.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
         .sheet(item: $styling) { IconPicker(list: $0) }
         .alert("New playlist", isPresented: $asking) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Save") { save(nil) } }
         .alert("Rename playlist", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { p in TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Save") { save(p) } }
     }
 
+    private func note(_ s: Smart) -> String {
+        func songs(_ n: Int) -> String { n == 1 ? "1 song" : "\(n) songs" }
+        switch s {
+        case .liked: return songs(marks.likes(player.library).count)
+        case .atmos: return songs(player.library.values.reduce(0) { $0 + ($1.atmos == true ? 1 : 0) })
+        default: return "Your top \(Smart.most)"
+        }
+    }
     private func save(_ p: Playlist?) {
         let n = name.trimmingCharacters(in: .whitespaces)
         if let wrong = player.problem(withName: n, renaming: p) { player.notice = wrong } else if let p { if player.rename(p, to: n) != nil { Marks.shared.renamed(p.name, n) } } else { _ = player.create(n, []) }

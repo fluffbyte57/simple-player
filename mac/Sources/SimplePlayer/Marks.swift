@@ -5,7 +5,7 @@ import SwiftUI
 final class Marks: ObservableObject {
     static let shared = Marks()
     struct Icon: Codable, Equatable { var symbol: String, color: Int }
-    private struct Saved: Codable { var pins: [String] = []; var icons: [String: Icon] = [:] }
+    private struct Saved: Codable { var pins: [String] = []; var icons: [String: Icon] = [:]; var likes: [String]? }     // likes came later, so older files don't have them
     @Published private var saved = Saved() { didSet { try? JSONEncoder().encode(saved).write(to: file, options: .atomic) } }
     private let file = Playlist.folder.appendingPathComponent("pins-and-icons.json")
 
@@ -15,6 +15,15 @@ final class Marks: ObservableObject {
     static let most = 6
     func pinned(_ s: Song) -> Bool { saved.pins.contains(short(s)) }
     func pin(_ s: Song, _ on: Bool) { saved.pins.removeAll { $0 == short(s) }; if on { saved.pins.insert(short(s), at: 0) } }
+
+    func liked(_ s: Song) -> Bool { saved.likes?.contains(short(s)) == true }
+    func like(_ s: Song, _ on: Bool) { var l = saved.likes ?? []; l.removeAll { $0 == short(s) }; if on { l.insert(short(s), at: 0) }; saved.likes = l }
+    // Newest first
+    func likes(_ library: [String: Song]) -> [Song] {
+        guard let l = saved.likes, !l.isEmpty else { return [] }
+        let place = Dictionary(l.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        return library.values.filter { place[short($0)] != nil }.sorted { place[short($0)]! < place[short($1)]! }
+    }
 
     // Pinned songs first, the newest pin on top; everything else keeps its order.
     func sort(_ songs: [Song]) -> (pinned: [Song], rest: [Song]) {

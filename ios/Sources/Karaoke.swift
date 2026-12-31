@@ -3,10 +3,11 @@ import Combine
 import MediaToolbox
 import SwiftUI
 
-// What the sound system and the worker share: the song without its voice, as far as it's done.
+// What the sound system and the worker share: the song in two parts, music and voice, as far as it's done.
 final class Backing: @unchecked Sendable {
     private let lock = NSLock()
-    private var music: [Int16] = [], done: [Bool] = [], step = 1, level: Float = 0, blend: Float = 0
+    private var parts: [Int16] = [], done: [Bool] = [], step = 1, blend: Float = 0      // music left and right, voice left and right
+    private var levels: (music: Float, voice: Float) = (1, 0)
     var format = AudioStreamBasicDescription()
     private(set) var calls = 0                              // for the self test
 
@@ -14,10 +15,11 @@ final class Backing: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         self.step = step
         let n = max(0, Int((length + 1) * Unmix.rate))
-        music = [Int16](repeating: 0, count: n * 2); done = [Bool](repeating: false, count: n / step + 1); blend = 0
+        parts = [Int16](repeating: 0, count: n * 4); done = [Bool](repeating: false, count: n / step + 1); blend = 0
     }
-    func clear() { lock.lock(); music = []; done = []; lock.unlock() }
-    var voice: Float { get { lock.lock(); defer { lock.unlock() }; return level } set { lock.lock(); level = newValue; lock.unlock() } }
+    func clear() { lock.lock(); parts = []; done = []; lock.unlock() }
+    // -1 is only the music, 1 is only the voice, and in the middle it's the whole song
+    func balance(_ x: Double) { lock.lock(); levels = (Float(min(1, 1 - x)), Float(min(1, 1 + x))); lock.unlock() }
     // The first piece that's still missing, from this moment on
     func missing(at t: Double, ahead: Int) -> Int? {
         lock.lock(); defer { lock.unlock() }
@@ -25,17 +27,20 @@ final class Backing: @unchecked Sendable {
         return (p...p + ahead).first { done.indices.contains($0) && !done[$0] }
     }
     func has(_ t: Double) -> Bool { lock.lock(); defer { lock.unlock() }; let p = Int(max(0, t) * Unmix.rate) / step; return done.indices.contains(p) && done[p] }
-    func fill(_ piece: Int, _ l: ArraySlice<Float>, _ r: ArraySlice<Float>) {
-        var both = [Int16](repeating: 0, count: l.count * 2), i = 0
-        for (a, b) in zip(l, r) { both[i] = Int16(max(-1, min(1, a)) * 32767); both[i + 1] = Int16(max(-1, min(1, b)) * 32767); i += 2 }
+    // The song and what's left of it without the voice
+    func fill(_ piece: Int, song: [ArraySlice<Float>], music: [ArraySlice<Float>]) {
+        let n = music[0].count
+        var both = [Int16](repeating: 0, count: n * 4)
+        func whole(_ x: Float) -> Int16 { Int16(max(-1, min(1, x)) * 32767) }
+        for c in 0..<2 { let m = music[c], s = song[c], a = m.startIndex, b = s.startIndex; for i in 0..<n { both[i * 4 + c] = whole(m[a + i]); both[i * 4 + 2 + c] = whole(s[b + i] - m[a + i]) } }
         lock.lock(); defer { lock.unlock() }
         guard done.indices.contains(piece) else { return }
-        let at = piece * step * 2, n = min(both.count, music.count - at)
-        if n > 0 { music.replaceSubrange(at..<at + n, with: both[0..<n]) }
+        let at = piece * step * 4, fits = min(both.count, parts.count - at)
+        if fits > 0 { parts.replaceSubrange(at..<at + fits, with: both[0..<fits]) }
         done[piece] = true
     }
 
-    // Mixes the backing over the song that's playing. Where it isn't ready yet, the song stays as it is.
+    // Plays the parts instead of the song. Where it isn't ready yet, the song stays as it is.
     func mix(_ list: UnsafeMutablePointer<AudioBufferList>, _ frames: Int, at start: Double) {
         guard start.isFinite, format.mSampleRate > 0, format.mBitsPerChannel == 32 else { return }
         let buffers = UnsafeMutableAudioBufferListPointer(list), apart = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0, channels = Int(format.mChannelsPerFrame)
@@ -47,18 +52,19 @@ final class Backing: @unchecked Sendable {
         calls += 1
         let k = Unmix.rate / format.mSampleRate, slope = Float(1 / (0.06 * format.mSampleRate)), first = start * Unmix.rate, all = (0..<channels).compactMap(channel)
         guard !all.isEmpty else { return }
-        music.withUnsafeBufferPointer { m in
+        let (music, voice) = levels
+        parts.withUnsafeBufferPointer { m in
             for i in 0..<frames {
-                let x = max(0, first + Double(i) * k), j = Int(x), ok = done.indices.contains(j / step) && done[j / step] && (j + 1) * 2 + 1 < m.count
+                let x = max(0, first + Double(i) * k), j = Int(x), ok = done.indices.contains(j / step) && done[j / step] && (j + 1) * 4 + 3 < m.count
                 blend += max(-slope, min(slope, (ok ? 1 : 0) - blend))
-                let take = blend * (1 - level)
-                guard take > 0 else { continue }
+                guard blend > 0 else { continue }
                 for c in all.indices {
                     let (p, gap) = all[c]
-                    var v = p[i * gap] * (1 - take)
-                    if c < 2, (j + 1) * 2 + 1 < m.count {
-                        let part = Float(x - Double(j)), s = c * (channels > 1 ? 1 : 0), a = Float(m[j * 2 + s]), b = Float(m[(j + 1) * 2 + s])
-                        v += (a + (b - a) * part) / 32767 * take
+                    var v = p[i * gap] * (1 - blend)
+                    if c < 2, (j + 1) * 4 + 3 < m.count {
+                        let part = Float(x - Double(j))
+                        func at(_ k: Int) -> Float { let a = Float(m[j * 4 + k]); return a + (Float(m[(j + 1) * 4 + k]) - a) * part }
+                        v += (at(c) * music + at(c + 2) * voice) / 32767 * blend
                     }
                     p[i * gap] = v
                 }
@@ -88,13 +94,13 @@ final class Karaoke: ObservableObject {
     static let shared = Karaoke()
     @Published private(set) var on = false
     @Published private(set) var ready = false               // the voice is gone right now
-    @Published var voice = UserDefaults.standard.object(forKey: "karaoke voice") as? Double ?? 0.08 { didSet { backing.voice = Float(voice); UserDefaults.standard.set(voice, forKey: "karaoke voice") } }
+    @Published var balance = UserDefaults.standard.object(forKey: "karaoke balance") as? Double ?? -1 { didSet { backing.balance(balance); UserDefaults.standard.set(balance, forKey: "karaoke balance") } }
     // Who takes the voice out
     enum Maker: String, CaseIterable { case model = "Best quality", apple = "Apple" }
     @Published var maker = Maker(rawValue: UserDefaults.standard.string(forKey: "karaoke maker") ?? "") ?? .model {
         didSet { UserDefaults.standard.set(maker.rawValue, forKey: "karaoke maker"); if maker != oldValue { model = nil; if on { next() } } }
     }
-    let backing = Backing()
+    private(set) var backing = Backing()                    // a new one for every song, because two can play at once
     private weak var player: Player?
     private var model: (any VoiceRemover)?, work: Task<Void, Never>?, watching = Set<AnyCancellable>()
     private static let longest = 15.0 * 60, lowest: Float = 0.2
@@ -112,7 +118,11 @@ final class Karaoke: ObservableObject {
     func start(_ p: Player) {
         UIDevice.current.isBatteryMonitoringEnabled = true
         if let why = Karaoke.blocked() { p.notice = why; return }
-        player = p; on = true; backing.voice = Float(voice)
+        player = p; on = true
+        p.tailMade = { [weak self] item in
+            guard let backing = self?.backing else { return }
+            Task { if let mix = await Karaoke.mix(item, backing) { item.audioMix = mix } }
+        }
         watching = []
         p.av.publisher(for: \.currentItem).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.next() }.store(in: &watching)
         let c = NotificationCenter.default
@@ -124,8 +134,8 @@ final class Karaoke: ObservableObject {
     func stop(_ why: String? = nil) {
         guard on else { return }
         on = false; ready = false; watching = []; work?.cancel(); work = nil
-        player?.av.currentItem?.audioMix = nil
-        backing.clear(); model = nil
+        player?.av.currentItem?.audioMix = nil; player?.tailMade = nil
+        backing = Backing(); model = nil
         if let why { player?.notice = why }
     }
 
@@ -133,10 +143,11 @@ final class Karaoke: ObservableObject {
     private func next() {
         work?.cancel(); ready = false
         guard on, let p = player, let song = p.current, let item = p.av.currentItem else { return }
-        guard song.duration <= Karaoke.longest else { backing.clear(); p.notice = "This one is too long for karaoke."; return }
+        backing = Backing(); backing.balance(balance)
+        guard song.duration <= Karaoke.longest else { p.notice = "This one is too long for karaoke."; return }
         let backing = backing, length = song.duration
         work = Task { [weak self] in
-            guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first, let tap = makeTap(backing), !Task.isCancelled else { return }
+            guard let mix = await Karaoke.mix(item, backing), !Task.isCancelled else { return }
             let which = self?.maker ?? .model
             if self?.model == nil {
                 let made = await Task.detached(priority: .userInitiated) { Karaoke.make(which) }.value
@@ -146,8 +157,7 @@ final class Karaoke: ObservableObject {
             }
             guard let model = self?.model else { return }
             backing.start(length: length, step: model.step)
-            let settings = AVMutableAudioMixInputParameters(track: track), mix = AVMutableAudioMix()
-            settings.audioTapProcessor = tap; mix.inputParameters = [settings]; item.audioMix = mix
+            item.audioMix = mix
             var slow = 0
             while !Task.isCancelled {
                 let t = p.av.currentTime().seconds, now = t.isFinite ? t : 0
@@ -166,6 +176,12 @@ final class Karaoke: ObservableObject {
     }
     private func look(_ t: Double) { let r = on && t.isFinite && backing.has(t); if r != ready { withAnimation { ready = r } } }
 
+    private static func mix(_ item: AVPlayerItem, _ backing: Backing) async -> AVAudioMix? {
+        guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first, let tap = makeTap(backing) else { return nil }
+        let settings = AVMutableAudioMixInputParameters(track: track), mix = AVMutableAudioMix()
+        settings.audioTapProcessor = tap; mix.inputParameters = [settings]
+        return mix
+    }
     nonisolated static func make(_ m: Maker) -> (any VoiceRemover)? {
         switch m {
         case .model: return Bundle.main.url(forResource: "karaoke", withExtension: "mlmodelc").flatMap { try? Unmix($0) }
@@ -176,8 +192,9 @@ final class Karaoke: ObservableObject {
         let from = i * model.step - model.edge, first = max(0, from)
         guard let s = await Samples.read(url, from: Double(first) / Unmix.rate, length: Double(model.chunk + from - first) / Unmix.rate, rate: Unmix.rate, channels: 2) else { return i > 0 }
         func side(_ c: Int) -> [Float] { (0..<model.chunk).map { let j = (from + $0 - first) * 2 + c; return from + $0 >= 0 && j < s.count ? s[j] : 0 } }
-        guard let out = try? model.run([side(0), side(1)]) else { return false }
-        backing.fill(i, out[0][model.edge..<model.edge + model.step], out[1][model.edge..<model.edge + model.step])
+        let song = [side(0), side(1)], new = model.edge..<model.edge + model.step
+        guard let out = try? model.run(song) else { return false }
+        backing.fill(i, song: song.map { $0[new] }, music: out.map { $0[new] })
         return true
     }
 }
@@ -194,9 +211,15 @@ struct KaraokeBar: View {
     var body: some View {
         if k.on {
             HStack(spacing: 12) {
-                Text(k.ready ? "Voice" : "Taking the voice out...").font(.subheadline.weight(.semibold)).foregroundColor(k.ready ? .primary : .secondary)
-                if k.ready { Slider(value: $k.voice, in: 0...1).accessibilityLabel("How loud the voice is") } else { Spacer(); ProgressView() }
-            }.padding(.horizontal, 16).frame(height: 44).glass().transition(.move(edge: .top).combined(with: .opacity))
+                if k.ready {
+                    end("guitars.fill", "Only the music", -1)
+                    Slider(value: Binding(get: { k.balance }, set: { k.balance = abs($0) < 0.06 ? 0 : $0 }), in: -1...1).accessibilityLabel("Music or voice").accessibilityValue(k.balance == -1 ? "Only the music" : k.balance == 1 ? "Only the voice" : k.balance == 0 ? "The whole song" : k.balance < 0 ? "Less voice" : "Less music")
+                    end("music.mic", "Only the voice", 1)
+                } else { Text("Taking the voice out...").font(.subheadline.weight(.semibold)).foregroundColor(.secondary); Spacer(); ProgressView() }
+            }.padding(.horizontal, 14).frame(height: 44).glass().transition(.move(edge: .top).combined(with: .opacity))
         }
+    }
+    private func end(_ icon: String, _ name: String, _ x: Double) -> some View {
+        Button { withAnimation { k.balance = x } } label: { Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundColor(k.balance == x ? .accent : .secondary).frame(width: 34, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(name)
     }
 }

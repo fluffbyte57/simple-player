@@ -12,6 +12,7 @@ struct NowPlaying: View {
     @ObservedObject private var bed = Bedtime.shared
     @ObservedObject private var karaoke = Karaoke.shared
     @State private var card: LyricSheet.Start?
+    @State private var artist: Artist?
 
     // Only what this song has; the choice itself is remembered for songs that have it
     private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
@@ -38,6 +39,7 @@ struct NowPlaying: View {
                             Text(player.problem ?? player.current?.artist ?? "").foregroundColor(player.problem == nil ? .secondary : .accent)
                         }.lineLimit(1)
                         Spacer(minLength: 0)
+                        if let s = player.current { HeartButton(song: s) }
                         KaraokeButton()
                     }.padding(.top, 4)
                     KaraokeBar()
@@ -56,26 +58,28 @@ struct NowPlaying: View {
         }
         .foregroundColor(.primary)
         .background(CoverGlow())
+        .sheet(item: $artist) { a in NavigationStack { ArtistPage(name: a.name).navigationDestination(for: Smart.self) { SongList(list: nil, smart: $0) }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { artist = nil } } } } }
         .sheet(item: $card) { LyricSheet($0) }
         .sheet(isPresented: $queue) { UpNext().presentationDetents([.medium, .large]) }
         // Messages show up here while the player is open; from the page below they would close it
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
         #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else if p == "card" { share(2) } else if p == "no card" { card = nil } else { page = Page(rawValue: p) ?? .cover } } }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else if p == "card" { share(2) } else if p == "artist" { showArtist() } else if p == "no artist" { artist = nil } else if p == "no card" { card = nil } else { page = Page(rawValue: p) ?? .cover } } }
         #endif
     }
 
     private func controls(_ words: Bool, cat withCat: Bool) -> some View {
         VStack(spacing: 14) {
-            if !words { VStack(alignment: .leading, spacing: 4) {
+            if !words { HStack(alignment: .top, spacing: 12) { VStack(alignment: .leading, spacing: 4) {
                 Text(player.current?.title ?? "").font(.title2.weight(.semibold)).lineLimit(2)
                 Text(player.problem ?? player.current.map { $0.album.isEmpty ? $0.artist : "\($0.artist)  ·  \($0.album)" } ?? "").foregroundColor(player.problem == nil ? .secondary : .accent).lineLimit(2)
+                    .contentShape(Rectangle()).onTapGesture(perform: showArtist).accessibilityAddTraits(.isButton).accessibilityHint("Opens the artist")
                 if let s = player.current {
                     HStack(spacing: 6) { chip(s.lossless ? s.losslessText : s.unreadable ? "Lossless: unknown" : "Not lossless", s.lossless); if s.atmos == true { chip("Dolby Atmos", true) } }.padding(.top, 4)
                     Text(s.fullQualityText).font(.caption).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading) }
+            }.frame(maxWidth: .infinity, alignment: .leading); if let s = player.current { HeartButton(song: s) } } }
             VStack(spacing: 2) {
                 if withCat { Cat().frame(height: 50).padding(.bottom, -13).zIndex(1) }
                 Slider(value: $player.position, in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }.accessibilityLabel("Position in song")
@@ -93,13 +97,14 @@ struct NowPlaying: View {
                 Spacer()
                 Menu {
                     Picker("Between songs", selection: $player.fade) {
-                        Text("No transition").tag(0.0); Text("Fade out, 3 seconds").tag(3.0); Text("Fade out, 6 seconds").tag(6.0); Text("Fade out, 10 seconds").tag(10.0)
+                        Text("No crossfade").tag(0.0); Text("Crossfade, 3 seconds").tag(3.0); Text("Crossfade, 6 seconds").tag(6.0); Text("Crossfade, 10 seconds").tag(10.0)
                     }
                     if player.lyrics != nil { Button { share(max(0, player.lyricIndex)) } label: { Label("Lyric card", systemImage: "quote.bubble") } }
                     Menu {
                         Button(karaoke.on ? "Turn off" : "Turn on") { karaoke.toggle(player) }
                         Picker("Voice taken out by", selection: $karaoke.maker) { ForEach(Karaoke.Maker.allCases, id: \.self) { Text($0.rawValue) } }
                     } label: { Label("Karaoke", systemImage: "music.mic") }
+                    Button { showArtist() } label: { Label("Go to artist", systemImage: "person.crop.circle") }
                     BedtimeMenu()
                     Toggle(isOn: $cat) { Label("Cat", systemImage: "pawprint") }
                 } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 || bed.on || karaoke.on ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
@@ -109,6 +114,7 @@ struct NowPlaying: View {
         }
     }
 
+    private func showArtist() { if let s = player.current, !s.artist.isEmpty { artist = Artist(name: Artist.first(s, player.library)) } }
     private func share(_ line: Int) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         if let s = player.current, let l = player.lyrics { card = .init(song: s, cover: player.cover, lyrics: l, line: line) }

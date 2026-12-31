@@ -67,12 +67,7 @@ enum PhoneTest {
             @MainActor func total() -> Double { History.shared.all.filter { $0.title == long.title }.reduce(0) { $0 + $1.seconds } }
             let before = total(); p.repeats = .off; p.start(long, from: songs); await wait(4); p.seek(30); await wait(4); p.av.pause(); await wait(0.5)
             let counted = total() - before; check(counted > 6 && counted < 9, "8 seconds of listening with a jump in it counts as \(String(format: "%.1f", counted)) s")
-            // Fading out into the next song (50 second song)
-            p.volume = 0.5; p.fade = 6; p.start(long, from: songs); await wait(1); let full = p.av.volume
-            p.seek(47); await wait(0.8); let half = p.av.volume; await wait(1.5); let low = p.av.volume
-            check(abs(full - 0.25) < 0.01 && half < full * 0.75 && low < half * 0.5, "fade out: \(full), \(half), \(low)")
-            await wait(3.5); check(p.current != long && p.av.volume > 0.2, "the next song fades in: \(p.av.volume)")
-            p.seek(2); p.fade = 0; await wait(0.3); check(abs(p.av.volume - 0.25) < 0.01, "no transition means full sound"); p.volume = 0
+            p.volume = 0
             p.repeats = .off; p.repeats = .one; p.start(long, from: songs); p.playNext([songs[4]]); p.playLast([songs[1]])
             await shot("1-songs")
             NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
@@ -161,6 +156,7 @@ enum PhoneTest {
             check(slid < 0.5, "lyrics don't slide sideways: \(String(format: "%.1f", slid)) points, line \(p.lyricIndex)")
             let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
             p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover")
+            await blend(p, songs, check)
             await extras(p, songs, check)
             await karaoke(p, songs, check)
             NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
@@ -184,9 +180,41 @@ enum PhoneTest {
         let extra = covered.filter { !marks.pinned($0) } + [songs[0], songs[1], songs[2]]
         for s in extra { p.togglePin(s) }
         check(marks.sort(songs).pinned.count == Marks.most && p.notice != nil, "six pins at most: \(marks.sort(songs).pinned.count)"); p.notice = nil
-        await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) }; NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
+        await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) }; NotificationCenter.default.post(name: tab, object: 3); await wait(1.5); await shot("c-artists"); NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
         for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
         NotificationCenter.default.post(name: tab, object: 0)
+    }
+
+    // One song into the next, likes, artists and the lists that make themselves
+    static func blend(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        guard let a = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }), let b = songs.first(where: { $0.url.lastPathComponent.hasPrefix("12") }) else { return }
+        p.volume = 0.5; p.fade = 6; p.start(a, from: [a, b]); await wait(1); let full = p.av.volume
+        p.seek(p.length - 10); let began = Date()
+        while p.current == a && Date().timeIntervalSince(began) < 14 { await wait(0.05) }
+        let first = (p.av.volume, p.tailVolume); await wait(3); let middle = (p.av.volume, p.tailVolume), at = p.av.currentTime().seconds; await wait(4.2)
+        let level: Bool = abs(full - 0.25) < 0.01, begins: Bool = first.0 < 0.08 && first.1 > 0.2, step: Bool = abs(p.blendOffset) < 0.06
+        check(p.current == b && level && begins && step, "crossfade starts: new \(first.0), old \(first.1), \(String(format: "%.1f", p.blendOffset * 1000)) ms out of step")
+        let new: Bool = middle.0 > 0.1 && middle.0 < 0.24, older: Bool = middle.1 > 0.08 && middle.1 < 0.24
+        check(new && older && at > 2, "both play halfway: new \(middle.0), old \(middle.1)")
+        check(p.tailVolume == 0 && abs(p.av.volume - full) < 0.01 && p.playing, "and then only the new one: \(p.av.volume)")
+        p.start(a, from: [a, b]); await wait(1); p.seek(p.length - 9); await wait(5); let now = p.current == b; p.previous(); await wait(0.6)
+        check(now && p.tailVolume == 0 && p.current == a, "skipping during a crossfade stops the old song"); p.fade = 0
+        p.seek(p.length - 2); await wait(3.5); check(p.current == b && p.av.volume > 0.24, "no crossfade: the next song starts at full sound"); p.volume = 0
+
+        let m = Marks.shared, had = m.likes(p.library); for s in had { m.like(s, false) }
+        m.like(songs[1], true); m.like(songs[3], true); m.like(songs[2], true); m.like(songs[3], false)
+        check(Smart.liked.songs(p, plays: [:]) == [songs[2], songs[1]] && Marks().liked(songs[1]) && !Marks().liked(songs[3]), "Liked fills itself, newest first, and is remembered")
+        let file = Playlist.folder.appendingPathComponent("pins-and-icons.json"), kept = try? Data(contentsOf: file)
+        try? Data("{\"pins\":[\"\(Playlist.short(songs[0].id))\"],\"icons\":{}}".utf8).write(to: file); let old = Marks(); check(old.pinned(songs[0]) && !old.liked(songs[1]), "pins from older versions stay"); if let kept { try? kept.write(to: file) }
+        let plays = [Playlist.short(songs[0].id): 2, Playlist.short(songs[4].id): 9]
+        check(Smart.mostPlayed.songs(p, plays: plays) == [songs[4], songs[0]] && Smart.atmos.songs(p, plays: [:]).allSatisfy { $0.atmos == true }, "Most Played is in order")
+        let artists = Artist.all(p.library), names = artists.map(\.name), stand = songs.first { $0.url.lastPathComponent.hasPrefix("16") }!
+        let pattern = artists.first { $0.name == "Test Pattern" }?.songs ?? []
+        check(names.contains("The Placeholders") && pattern.contains(stand) && !names.contains(stand.artist), "artists: \(names)")
+        check(Smart.album("Ipsum", "The Placeholders").songs(p, plays: [:]).count >= 2, "albums have their songs")
+        p.start(a, from: songs); await wait(1); m.like(a, true); NotificationCenter.default.post(name: show, object: "Cover"); await wait(1.2); await shot("a-heart")
+        NotificationCenter.default.post(name: show, object: "artist"); await wait(1.5); await shot("a-artist"); NotificationCenter.default.post(name: show, object: "no artist"); await wait(1)
+        for s in [songs[1], songs[2], a] { m.like(s, false) }; for s in had.reversed() { m.like(s, true) }
     }
 
     // Lyric cards and karaoke
@@ -205,7 +233,7 @@ enum PhoneTest {
 
         // The mixer: a finished piece replaces the song, the voice slider brings it back, an unfinished piece leaves it alone
         let b = Backing(); b.start(length: 4, step: 44100); b.format = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
-        let flat = [Float](repeating: 0.5, count: 44100); b.fill(0, flat[...], flat[...])
+        let whole = [Float](repeating: 0.6, count: 44100), music = [Float](repeating: 0.5, count: 44100); b.fill(0, song: [whole[...], whole[...]], music: [music[...], music[...]])
         func through(_ at: Double) -> Float {
             let list = AudioBufferList.allocate(maximumBuffers: 2); var left = [Float](repeating: 0.2, count: 9600), right = left
             return left.withUnsafeMutableBytes { l in right.withUnsafeMutableBytes { r in
@@ -214,19 +242,20 @@ enum PhoneTest {
                 return r.load(fromByteOffset: 9599 * 4, as: Float.self)
             } }
         }
-        b.voice = 0; let gone = through(0.2); b.voice = 1; let back = through(0.5); b.voice = 0; let notYet = through(2)
-        check(abs(gone - 0.5) < 0.01 && abs(back - 0.2) < 0.01 && abs(notYet - 0.2) < 0.01, "karaoke mixer: \(gone), \(back), \(notYet)")
+        b.balance(-1); let only = through(0.2); b.balance(0); let all = through(0.5); b.balance(1); let alone = through(0.4), notYet = through(2)
+        let off: [Float] = [only - 0.5, all - 0.6, alone - 0.1, notYet - 0.2]
+        check(off.allSatisfy { abs($0) < 0.01 }, "karaoke mixer: music \(only), both \(all), voice \(alone), not ready \(notYet)")
 
         // For real: does the sound go through it, with both makers and with surround sound?
         p.volume = 0; let k = Karaoke.shared
         for (maker, song) in [(Karaoke.Maker.apple, paper), (.model, paper), (.model, songs.first { $0.url.lastPathComponent.hasPrefix("06") } ?? paper)] {
             k.maker = maker; p.repeats = .one; p.start(song, from: songs); await wait(0.8); k.start(p)
-            let calls = k.backing.calls, began = Date()
+            let began = Date()
             while k.on && !k.ready && Date().timeIntervalSince(began) < 40 { await wait(0.2) }
             let took = Date().timeIntervalSince(began); await wait(1)
-            let what = "\(maker.rawValue) with \(song.url.lastPathComponent): \(k.ready ? "voice out" : "not") after \(String(format: "%.1f", took)) s, tapped \(k.backing.calls - calls) times, \(k.backing.format.mChannelsPerFrame) channels\(p.notice.map { ", said: \($0)" } ?? "")"
+            let what = "\(maker.rawValue) with \(song.url.lastPathComponent): \(k.ready ? "voice out" : "not") after \(String(format: "%.1f", took)) s, tapped \(k.backing.calls) times, \(k.backing.format.mChannelsPerFrame) channels\(p.notice.map { ", said: \($0)" } ?? "")"
             // The simulated iPhone has no AI chip, so the big model may be too slow for it
-            if maker == .model && !k.ready && p.notice?.contains("quick enough") == true { say("karaoke \(what)"); NotificationCenter.default.post(name: show, object: "Cover"); await wait(1); await shot("a-message") } else { check(k.ready && k.backing.calls > calls + 5, "karaoke \(what)") }
+            if maker == .model && !k.ready && p.notice?.contains("quick enough") == true { say("karaoke \(what)"); NotificationCenter.default.post(name: show, object: "Cover"); await wait(1); await shot("a-message") } else { check(k.ready && k.backing.calls > 5, "karaoke \(what)") }
             if maker == .apple { p.seek(8); NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1); await shot("a-karaoke") }
             k.stop(); p.notice = nil; await wait(0.4)
             check(p.av.currentItem?.audioMix == nil && p.playing, "karaoke off, music goes on")
