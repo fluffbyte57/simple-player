@@ -2,7 +2,7 @@
 
 A simple music player for the songs on your computer. Open it, and your music is there.
 
-**[Download for Windows](../../releases/latest)** · **[Download for Mac](../../releases/tag/mac-v1.1.3)** · **[Download for iPhone](../../releases/tag/ios-v1.4.4)**
+**[Download for Windows](../../releases/latest)** · **[Download for Mac](../../releases/tag/mac-v1.1.3)** · **[Download for iPhone](../../releases/tag/ios-v1.5.0)**
 
 > **Windows is on a break.** For now, the focus is on Mac and iPhone, so the Windows version won't get new features or fixes for a while. You can still download it, and it keeps working.
 
@@ -31,7 +31,7 @@ One click puts the room in full screen, with the album cover and a visualizer.
 
 **Mac (macOS 13 or later):** download the zip, open it, and move Simple Player to Applications. The first time, macOS blocks it: go to **System Settings > Privacy & Security** and choose **Open Anyway**. It hasn't been tried with real Atmos songs yet.
 
-**iPhone (iOS 16 or later):** it isn't in the App Store, so you install the `.ipa` from your computer with a free Apple ID. The [download page](../../releases/tag/ios-v1.4.4) has the steps. With a free Apple ID you need to install it again every 7 days; your music stays.
+**iPhone (iOS 16 or later):** it isn't in the App Store, so you install the `.ipa` from your computer with a free Apple ID. The [download page](../../releases/tag/ios-v1.5.0) has the steps. With a free Apple ID you need to install it again every 7 days; your music stays.
 
 The warnings on Windows and Mac appear because the app isn't signed with a paid developer account.
 
