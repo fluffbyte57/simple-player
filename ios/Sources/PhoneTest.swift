@@ -160,7 +160,9 @@ enum PhoneTest {
             for _ in 0..<100 { await wait(0.1); for w in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows) { slid = max(slid, sideways(w)) } }
             check(slid < 0.5, "lyrics don't slide sideways: \(String(format: "%.1f", slid)) points, line \(p.lyricIndex)")
             let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
-            p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover"); NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
+            p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover")
+            await extras(p, songs, check)
+            NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
         }
 
         // Closed and opened again: a second player reads what the first one left behind
@@ -184,6 +186,34 @@ enum PhoneTest {
         await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) }; NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
         for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
         NotificationCenter.default.post(name: tab, object: 0)
+    }
+
+    // The cat, the record and the sleep timer
+    static func extras(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        for f in ["01", "03", "04", "05", "06", "07"] {
+            guard let s = songs.first(where: { $0.url.lastPathComponent.hasPrefix(f) }) else { continue }
+            let all = await Samples.read(s.url, rate: 8000), bit = await Samples.read(s.url, from: 2, length: 3, rate: 44100)
+            let ok = (all?.count ?? 0) > 50000 && abs((bit?.count ?? 0) - 132300) < 9000 && (bit?.contains { abs($0) > 0.02 } ?? false)
+            if f == "07" { say("raw file: \(all?.count ?? 0) and \(bit?.count ?? 0) samples") } else { check(ok, "\(s.url.lastPathComponent) can be scratched: \(all?.count ?? 0) and \(bit?.count ?? 0) samples") }
+        }
+        let kick = songs.first { $0.url.lastPathComponent.hasPrefix("17") }!, began = Date(), b = await Pulse.of(kick.url), took = Date().timeIntervalSince(began)
+        let on = stride(from: 2.0, to: 18, by: 0.5).map { t in b.indices.contains(Int(t * 50) + 3) ? b[Int(t * 50)...Int(t * 50) + 3].max()! : 0 }, off = stride(from: 2.35, to: 18, by: 0.5).map { t in b.indices.contains(Int(t * 50)) ? b[Int(t * 50)] : 1 }
+        check(on.min()! > 0.6 && off.max()! < 0.3, "the cat hears the drum: \(on.min()!) on it, \(off.max()!) between, \(String(format: "%.2f", took)) s")
+
+        let groove = Groove(); var out = [Float](repeating: 0, count: 4410)
+        groove.start(5); groove.fill((0..<441000).map { Float(sin(Double($0) * 0.06)) }, from: 0); groove.move(4.6)
+        out.withUnsafeMutableBufferPointer { groove.play($0.baseAddress!, 4410) }; let loud = out.map(abs).max()!, back = groove.now
+        for _ in 0..<12 { out.withUnsafeMutableBufferPointer { groove.play($0.baseAddress!, 4410) } }
+        check(loud > 0.5 && back < 4.95 && abs(groove.now - 4.6) < 0.01 && out.map(abs).max()! < 0.05, "scratching backwards makes sound, holding still doesn't: \(back), \(groove.now)")
+        Needle.shared.touch(kick.url, at: 4, volume: 0); await wait(0.5); Needle.shared.move(4.8); await wait(0.6); check(Needle.shared.scratching, "the needle runs"); Needle.shared.lift(); await wait(0.6)
+
+        p.volume = 0.4; p.start(kick, from: songs); await wait(1); let full = p.av.volume
+        Bedtime.shared.start(p, minutes: 3.0 / 60); await wait(1.2); let low = p.av.volume; await wait(2.6)
+        check(low < full * 0.2 && !p.playing && !Bedtime.shared.on && abs(p.av.volume - full) < 0.001, "sleep timer: \(full), then \(low), then paused"); p.volume = 0
+
+        p.seek(8); p.av.play(); await wait(1.5); await shot("f-cat")
+        Bedtime.shared.start(p, minutes: 30); UserDefaults.standard.set(true, forKey: "vinyl"); await wait(1); await shot("f-record"); Bedtime.shared.stop()
+        p.av.pause(); await wait(1); await shot("f-nap"); UserDefaults.standard.set(false, forKey: "vinyl")
     }
 
     static func lockScreen(_ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {

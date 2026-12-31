@@ -13,3 +13,6 @@ song "15 draft" "Second Draft" "Sample & Hold" "Placeholder Nights" "Electronic"
 song "16 stand" "Please Stand By" "Test Pattern & The Placeholders" "Color Bars" "Rock" 440 0x222222 0xdddddd
 # Made-up words with a long break in the middle
 printf '[00:01.00]Paper boats are floating down the river\n[00:04.00]Folded out of yesterday\n[00:07.00]Every little corner holds a wonder, and the water carries it away\n[00:12.00]Oh-oh-oh, slowly, oh-oh\n[00:24.00]Back again when morning comes around\n[00:28.00]Paper boats are never really lost\n' > "11 paper.lrc"
+# A drum twice a second, for the cat
+ffmpeg -v error -y -f lavfi -i "gradients=size=600x600:c0=0x0b3954:c1=0xff6663:x0=0:y0=0:x1=600:y1=600" -frames:v 1 /tmp/c.png
+ffmpeg -v error -y -f lavfi -i "aevalsrc='0.8*sin(2*PI*60*t)*exp(-14*mod(t,0.5))+0.05*sin(2*PI*523*t)':s=44100:d=40" -i /tmp/c.png -map 0:a -map 1:v -c:a alac -c:v png -disposition:v attached_pic -metadata title="Nine Lives" -metadata artist="The Placeholders" -metadata album="Ipsum" -metadata genre="Pop" "17 kick.m4a"

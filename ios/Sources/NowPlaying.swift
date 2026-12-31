@@ -8,6 +8,8 @@ struct NowPlaying: View {
     @AppStorage("page") private var page = Page.cover
     @State private var fancy = false
     @State private var queue = false
+    @AppStorage("cat") private var cat = true
+    @ObservedObject private var bed = Bedtime.shared
 
     // Only what this song has; the choice itself is remembered for songs that have it
     private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
@@ -39,12 +41,12 @@ struct NowPlaying: View {
                 layout {
                     Group {
                         switch now {
-                        case .cover: Cover(corner: 12).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        case .cover: Record().frame(maxWidth: .infinity, maxHeight: .infinity)
                         case .lyrics: SingAlong(size: max(26, min(40, geo.size.width * (wide ? 0.034 : 0.079))))
                         case .room: RoomView(model: player.room, fancy: false).onAppear { player.roomShown = true }.onDisappear { if !fancy { player.roomShown = false } }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    controls(words).frame(maxWidth: wide ? geo.size.width * 0.46 : .infinity)
+                    controls(words, cat: cat && now == .cover && !wide).frame(maxWidth: wide ? geo.size.width * 0.46 : .infinity)
                 }
             }.padding(.horizontal, 20).padding(.bottom, 14)
         }
@@ -57,7 +59,7 @@ struct NowPlaying: View {
         #endif
     }
 
-    private func controls(_ words: Bool) -> some View {
+    private func controls(_ words: Bool, cat withCat: Bool) -> some View {
         VStack(spacing: 14) {
             if !words { VStack(alignment: .leading, spacing: 4) {
                 Text(player.current?.title ?? "").font(.title2.weight(.semibold)).lineLimit(2)
@@ -68,6 +70,7 @@ struct NowPlaying: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading) }
             VStack(spacing: 2) {
+                if withCat { Cat().frame(height: 50).padding(.bottom, -13).zIndex(1) }
                 Slider(value: $player.position, in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }.accessibilityLabel("Position in song")
                 HStack { Text(Song.time(player.position)); Spacer(); if words, let s = player.current { Text(s.atmos == true ? "Dolby Atmos" : s.losslessText); Spacer() }; Text(Song.time(player.length)) }.font(.caption.monospacedDigit()).foregroundColor(.secondary)
             }
@@ -85,8 +88,10 @@ struct NowPlaying: View {
                     Picker("Between songs", selection: $player.fade) {
                         Text("No transition").tag(0.0); Text("Fade out, 3 seconds").tag(3.0); Text("Fade out, 6 seconds").tag(6.0); Text("Fade out, 10 seconds").tag(10.0)
                     }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
-                    .buttonStyle(.plain).glass(Circle()).accessibilityLabel("Transition between songs")
+                    BedtimeMenu()
+                    Toggle(isOn: $cat) { Label("Cat", systemImage: "pawprint") }
+                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 || bed.on ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
+                    .buttonStyle(.plain).glass(Circle()).accessibilityLabel("Transitions, sleep timer and cat")
                 pill("Up Next", "list.bullet", .primary) { queue = true }
             }.glassGroup()
         }

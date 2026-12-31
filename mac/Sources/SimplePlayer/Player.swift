@@ -273,7 +273,8 @@ final class Player: ObservableObject {
         if movedOnItsOwn && skipped < queue.count { step(1, byHand: false) }     // don't let one bad file stop the music
     }
 
-    private func setLoudness() { let v = volume * sin(fading * .pi / 2); av.volume = Float(v * v) }     // squared sounds even to the ear
+    var drowsy = 1.0 { didSet { if drowsy != oldValue { setLoudness() } } }       // goes down to 0 when the sleep timer runs out
+    private func setLoudness() { let v = volume * sin(fading * .pi / 2) * drowsy; av.volume = Float(v * v) }     // squared sounds even to the ear
 
     // Quieter towards the end of a song, and a gentle start for the one that follows by itself.
     private func fadeNow(_ t: Double) {

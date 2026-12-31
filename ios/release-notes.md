@@ -1,6 +1,12 @@
-**Big pins and sing-along lyrics.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
+**A cat and a record player.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.4.4**
+**New in 1.5.0**
+- **There's a cat.** It wears orange headphones, rides along the progress bar and dances to the drums of the song. It naps when you pause. Tap it if you want its opinion.
+- **Turn the cover into a record:** tap it. It spins with the song, and you can drag it to scratch. Yes, you hear it.
+- **Sleep timer:** under **...**, and the cat puts its nightcap on. The music gets quieter at the end, then stops.
+- Not a cat person? Turn it off under **...**. It will understand.
+
+**From 1.4.4**
 - Lyrics no longer slide left and right when the next line starts.
 
 **From 1.4.3**
