@@ -207,8 +207,8 @@ enum PhoneTest {
         let b = Backing(); b.start(length: 4, step: 44100); b.format = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
         let flat = [Float](repeating: 0.5, count: 44100); b.fill(0, flat[...], flat[...])
         func through(_ at: Double) -> Float {
-            let list = AudioBufferList.allocate(maximumBuffers: 2); var data = [[Float](repeating: 0.2, count: 9600), [Float](repeating: 0.2, count: 9600)]
-            return data[0].withUnsafeMutableBytes { l in data[1].withUnsafeMutableBytes { r in
+            let list = AudioBufferList.allocate(maximumBuffers: 2); var left = [Float](repeating: 0.2, count: 9600), right = left
+            return left.withUnsafeMutableBytes { l in right.withUnsafeMutableBytes { r in
                 list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 38400, mData: l.baseAddress); list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 38400, mData: r.baseAddress)
                 b.mix(list.unsafeMutablePointer, 9600, at: at); defer { free(list.unsafeMutablePointer) }
                 return r.load(fromByteOffset: 9599 * 4, as: Float.self)
