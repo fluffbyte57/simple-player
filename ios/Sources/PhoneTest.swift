@@ -190,21 +190,27 @@ enum PhoneTest {
 
     // The cat, the record and the sleep timer
     static func extras(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        func loudest(_ a: [Float]) -> Float { a.reduce(0) { max($0, abs($1)) } }
         for f in ["01", "03", "04", "05", "06", "07"] {
             guard let s = songs.first(where: { $0.url.lastPathComponent.hasPrefix(f) }) else { continue }
             let all = await Samples.read(s.url, rate: 8000), bit = await Samples.read(s.url, from: 2, length: 3, rate: 44100)
-            let ok = (all?.count ?? 0) > 50000 && abs((bit?.count ?? 0) - 132300) < 9000 && (bit?.contains { abs($0) > 0.02 } ?? false)
+            let n = all?.count ?? 0, m = bit?.count ?? 0, heard = loudest(bit ?? []) > 0.02
+            let ok = n > 50000 && abs(m - 132300) < 9000 && heard
             if f == "07" { say("raw file: \(all?.count ?? 0) and \(bit?.count ?? 0) samples") } else { check(ok, "\(s.url.lastPathComponent) can be scratched: \(all?.count ?? 0) and \(bit?.count ?? 0) samples") }
         }
         let kick = songs.first { $0.url.lastPathComponent.hasPrefix("17") }!, began = Date(), b = await Pulse.of(kick.url), took = Date().timeIntervalSince(began)
-        let on = stride(from: 2.0, to: 18, by: 0.5).map { t in b.indices.contains(Int(t * 50) + 3) ? b[Int(t * 50)...Int(t * 50) + 3].max()! : 0 }, off = stride(from: 2.35, to: 18, by: 0.5).map { t in b.indices.contains(Int(t * 50)) ? b[Int(t * 50)] : 1 }
-        check(on.min()! > 0.6 && off.max()! < 0.3, "the cat hears the drum: \(on.min()!) on it, \(off.max()!) between, \(String(format: "%.2f", took)) s")
+        var on: Float = 1, off: Float = 0
+        if b.count > 950 { for n in 4..<36 { let i = n * 25; on = min(on, max(b[i], b[i + 1], b[i + 2], b[i + 3])); off = max(off, b[i + 17]) } } else { on = 0 }
+        check(on > 0.6 && off < 0.3, "the cat hears the drum: \(on) on it, \(off) between, \(String(format: "%.2f", took)) s")
 
+        var wave = [Float](repeating: 0, count: 441000)
+        for i in wave.indices { wave[i] = sin(Float(i % 44100) * 0.06) }
         let groove = Groove(); var out = [Float](repeating: 0, count: 4410)
-        groove.start(5); groove.fill((0..<441000).map { Float(sin(Double($0) * 0.06)) }, from: 0); groove.move(4.6)
-        out.withUnsafeMutableBufferPointer { groove.play($0.baseAddress!, 4410) }; let loud = out.map(abs).max()!, back = groove.now
+        groove.start(5); groove.fill(wave, from: 0); groove.move(4.6)
+        out.withUnsafeMutableBufferPointer { groove.play($0.baseAddress!, 4410) }; let loud = loudest(out), back = groove.now
         for _ in 0..<12 { out.withUnsafeMutableBufferPointer { groove.play($0.baseAddress!, 4410) } }
-        check(loud > 0.5 && back < 4.95 && abs(groove.now - 4.6) < 0.01 && out.map(abs).max()! < 0.05, "scratching backwards makes sound, holding still doesn't: \(back), \(groove.now)")
+        let still = loudest(out), missed = abs(groove.now - 4.6)
+        check(loud > 0.5 && back < 4.95 && missed < 0.01 && still < 0.05, "scratching backwards makes sound, holding still doesn't: \(back), \(groove.now)")
         Needle.shared.touch(kick.url, at: 4, volume: 0); await wait(0.5); Needle.shared.move(4.8); await wait(0.6); check(Needle.shared.scratching, "the needle runs"); Needle.shared.lift(); await wait(0.6)
 
         p.volume = 0.4; p.start(kick, from: songs); await wait(1); let full = p.av.volume
