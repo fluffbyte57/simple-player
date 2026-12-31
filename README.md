@@ -4,6 +4,8 @@ A simple music player for the songs on your computer. Open it, and your music is
 
 **[Download for Windows](../../releases/latest)** · **[Download for Mac](../../releases/tag/mac-v1.1.1)**
 
+> **Windows is on a break.** For now, the focus is on Mac and iPhone, so the Windows version won't get new features or fixes for a while. You can still download it, and it keeps working.
+
 ![Simple Player showing a song list with the quality of each song, the 3D room and lyrics](docs/player.png)
 
 ## What you get
