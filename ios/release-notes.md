@@ -1,10 +1,25 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.0**
-- **Removing songs from Up Next works properly now.** The list used to be redrawn ten times a second while music played, right under your finger. Now it stays still, and it removes exactly the song you swiped.
-- A song you removed no longer comes back when you turn shuffle on or off.
+**New in 1.9.1**
 
-**Coming in the next betas:** Siri, finding songs by their lyrics, a map of where you listen, and lyric cards with your own photos.
+**Siri**
+- "Play my top song in Simple Player", "Shuffle my music in Simple Player", "Like this song in Simple Player". Songs, artists and playlists work by name.
+- **On iOS 27 with the new Siri** the app also signs up as a music app, so "Play Paper Boats" should be enough. Siri decides which music app it uses, and it learns from what you play. The first few times, saying the name helps.
+- **Songs by their lyrics:** "Play the song that goes ...". Half-remembered is fine. It needs an `.lrc` file next to the song. Without the new Siri, say "Find a song by its lyrics in Simple Player" and it asks how it goes.
+- The search box in Songs finds lyrics too.
+- If Siri plays the wrong thing, **Settings > Simple Player** shows what it asked the app for.
+
+**Places** (off until you switch it on, in Replay)
+- Remembers where you listened to each song. **... > Where I played it** shows one song, **Replay > Places** shows all of them.
+- **A map in your Replay:** the longer you listened somewhere, the bigger the dot. Shared pictures are zoomed out, so they don't show your address.
+- One reading per song, rounded to about 100 meters, only on your iPhone. "Forget all places" removes everything. For music with the screen locked, choose **Always** when iOS asks.
+
+**Your own photo on a lyric card**
+- Pick **Photo**, take a picture in the app or choose one. It gets softer towards the words.
+- Two sliders: **Blur**, and **Album colors**, which leans the colors of your picture towards the cover. All the way left is off.
+
+**From 1.9.0**
+- Removing songs from Up Next works properly, and a removed song no longer comes back when you turn shuffle on or off.
 
 **Install it from your computer** (a free Apple ID is enough)
 1. Download `SimplePlayer.ipa` below.

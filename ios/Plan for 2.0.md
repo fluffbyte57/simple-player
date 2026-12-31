@@ -5,12 +5,8 @@ Everything here is built on the `beta-crunch` branch. Each part goes out as its 
 | Version | What's in it | State |
 |---|---|---|
 | 1.9.0 | Removing songs from Up Next works properly | done |
-| 1.9.1 | **Siri:** play songs, artists, albums, playlists, Liked, "my top song"; Play Next, like, add to a playlist | |
-| 1.9.2 | **Siri knows lyrics:** "play the song that goes ...", and the search box finds lyrics too | |
-| 1.9.3 | **Places:** remembers where you listen (only if you switch it on), and shows it for each song | |
-| 1.9.4 | **The map in Replay:** dots for where you listened the most | |
-| 1.9.5 | **Photo lyric cards:** take a picture in the app, lyrics fade into it, colors matched to the album with a slider | |
-| 1.9.6 to 1.9.8 | Fixes from trying it out | |
+| 1.9.1 | **Siri** (songs, artists, playlists, "my top song", likes), **songs by their lyrics**, **places** and the **map in Replay**, **photo lyric cards** | being tested |
+| 1.9.2 to 1.9.8 | Fixes and small things from trying it out | |
 | 1.9.9 | Last check before 2.0 | |
 | 2.0.0 | Public and stable, only after the owner says go | |
 
