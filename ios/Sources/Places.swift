@@ -115,13 +115,15 @@ struct Spot: Identifiable, Hashable {
 }
 
 // A dark map with glowing dots: the longer you listened there, the bigger the dot.
-struct SpotMap: View {
+struct SpotMap: View, Equatable {
+    nonisolated static func == (a: SpotMap, b: SpotMap) -> Bool { a.spots == b.spots && a.shown == b.shown }
     let spots: [Spot]
+    private let shown: Spot?                         // what was picked when this was made
     var color: Color = .accent
     @Binding var picked: Spot?
     @State private var region: MKCoordinateRegion
 
-    init(_ s: [Spot], color: Color = .accent, picked: Binding<Spot?> = .constant(nil)) { spots = Array(s.prefix(150)); self.color = color; _picked = picked; _region = State(initialValue: Spot.region(Array(s.prefix(150)))) }
+    init(_ s: [Spot], color: Color = .accent, picked: Binding<Spot?> = .constant(nil)) { spots = Array(s.prefix(150)); self.color = color; _picked = picked; shown = picked.wrappedValue; _region = State(initialValue: Spot.region(Array(s.prefix(150)))) }
 
     var body: some View {
         let most = max(1, spots.first?.seconds ?? 1)
@@ -140,15 +142,15 @@ struct SpotMap: View {
 
 // Everything about places on one page: the map, the towns, the switch.
 struct PlacesPage: View {
-    @EnvironmentObject var player: Player
     @ObservedObject private var places = Places.shared
     @ObservedObject private var history = History.shared
     @State private var picked: Spot?
+    @State private var spots: [Spot] = []            // worked out once, not every time the screen is drawn
     @State private var forgetting = false
     var song: Song?                                  // only this one
     var listens: [Listen]?                           // for the self test
 
-    private var spots: [Spot] {
+    private func find() -> [Spot] {
         let all = listens ?? history.all
         guard let song else { return Spot.all(all) }
         let path = Playlist.short(song.id)
@@ -156,11 +158,10 @@ struct PlacesPage: View {
     }
 
     var body: some View {
-        let spots = spots
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if !spots.isEmpty {
-                    SpotMap(spots, picked: $picked).id(spots.count).frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 22))
+                    SpotMap(spots, picked: $picked).equatable().id(spots.count).frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 22))
                     if let p = picked ?? spots.first { card(p, picked == nil) }
                     if spots.count > 1 {
                         Text("Where you listen most").font(.title3.weight(.semibold)).padding(.top, 4)
@@ -183,8 +184,8 @@ struct PlacesPage: View {
             }.padding(20)
         }
         .background(Color(0x17191D)).navigationTitle(song?.title ?? "Places").navigationBarTitleDisplayMode(song == nil ? .automatic : .inline)
-        .onAppear { places.learn(spots) }
-        .confirmationDialog("Forget all places?", isPresented: $forgetting, titleVisibility: .visible) { Button("Forget places", role: .destructive) { picked = nil; history.forgetPlaces() } } message: { Text("What you listened to stays. Only where is removed, and that can't be undone.") }
+        .onAppear { spots = find(); places.learn(spots) }.onChange(of: history.listens.count) { _ in spots = find(); places.learn(spots) }
+        .confirmationDialog("Forget all places?", isPresented: $forgetting, titleVisibility: .visible) { Button("Forget places", role: .destructive) { picked = nil; history.forgetPlaces(); spots = find() } } message: { Text("What you listened to stays. Only where is removed, and that can't be undone.") }
     }
 
     private func towns(_ spots: [Spot]) -> [(String, Double)] {
@@ -194,7 +195,7 @@ struct PlacesPage: View {
     }
     private func card(_ s: Spot, _ most: Bool) -> some View {
         HStack(spacing: 12) {
-            if song == nil { Thumb(song: player.library[Playlist.music.path + "/" + s.path] ?? Song(url: Playlist.music.appendingPathComponent(s.path)), size: 52) } else { Image(systemName: "mappin.circle.fill").font(.system(size: 34)).foregroundColor(.accent) }
+            if song == nil { Thumb(song: Player.shared.library[Playlist.music.path + "/" + s.path] ?? Song(url: Playlist.music.appendingPathComponent(s.path)), size: 52) } else { Image(systemName: "mappin.circle.fill").font(.system(size: 34)).foregroundColor(.accent) }
             VStack(alignment: .leading, spacing: 2) {
                 Text((most ? "Most of all in " : "") + (places.name(s) ?? (most ? "one spot" : "This spot"))).font(.headline)
                 Text(song == nil ? "\(Stats.time(s.seconds)), mostly \(s.top)" : "\(Stats.time(s.seconds)), \(s.plays) \(s.plays == 1 ? "play" : "plays")").font(.subheadline).foregroundColor(.secondary)
