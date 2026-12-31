@@ -1,6 +1,9 @@
 **Karaoke and lyric cards.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.6.0**
+**New in 1.6.1**
+- The player no longer closes when a message appears, for example about the battery.
+
+**From 1.6.0**
 - **Karaoke:** open the lyrics and tap the microphone. The app takes the voice out while the song plays, and a slider brings back as much of it as you like. It all happens on your iPhone, without internet.
 - **Two ways to do it,** under **... > Karaoke**: *Best quality* (a model made for music) or *Apple* (the voice isolation that's part of iOS, which works well for one singer but leaves choirs in).
 - Karaoke needs more than 20% battery or a charger, and it's off in Low Power Mode or when the iPhone gets hot. Dolby Atmos songs play in stereo while it's on.

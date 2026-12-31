@@ -58,6 +58,8 @@ struct NowPlaying: View {
         .background(CoverGlow())
         .sheet(item: $card) { LyricSheet($0) }
         .sheet(isPresented: $queue) { UpNext().presentationDetents([.medium, .large]) }
+        // Messages show up here while the player is open; from the page below they would close it
+        .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else if p == "card" { share(2) } else if p == "no card" { card = nil } else { page = Page(rawValue: p) ?? .cover } } }

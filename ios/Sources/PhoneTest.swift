@@ -219,15 +219,15 @@ enum PhoneTest {
 
         // For real: does the sound go through it, with both makers and with surround sound?
         p.volume = 0; let k = Karaoke.shared
-        for (maker, song) in [(Karaoke.Maker.model, paper), (.model, songs.first { $0.url.lastPathComponent.hasPrefix("06") } ?? paper), (.apple, paper)] {
+        for (maker, song) in [(Karaoke.Maker.apple, paper), (.model, paper), (.model, songs.first { $0.url.lastPathComponent.hasPrefix("06") } ?? paper)] {
             k.maker = maker; p.repeats = .one; p.start(song, from: songs); await wait(0.8); k.start(p)
             let calls = k.backing.calls, began = Date()
             while k.on && !k.ready && Date().timeIntervalSince(began) < 40 { await wait(0.2) }
             let took = Date().timeIntervalSince(began); await wait(1)
             let what = "\(maker.rawValue) with \(song.url.lastPathComponent): \(k.ready ? "voice out" : "not") after \(String(format: "%.1f", took)) s, tapped \(k.backing.calls - calls) times, \(k.backing.format.mChannelsPerFrame) channels\(p.notice.map { ", said: \($0)" } ?? "")"
-            // The simulated iPhone may not have Apple's voice isolation
-            if maker == .apple && !k.ready { say("karaoke \(what)") } else { check(k.ready && k.backing.calls > calls + 5, "karaoke \(what)") }
-            if maker == .model && song == paper { NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1); await shot("a-karaoke") }
+            // The simulated iPhone has no AI chip, so the big model may be too slow for it
+            if maker == .model && !k.ready && p.notice?.contains("quick enough") == true { say("karaoke \(what)"); NotificationCenter.default.post(name: show, object: "Cover"); await wait(1); await shot("a-message") } else { check(k.ready && k.backing.calls > calls + 5, "karaoke \(what)") }
+            if maker == .apple { p.seek(8); NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1); await shot("a-karaoke") }
             k.stop(); p.notice = nil; await wait(0.4)
             check(p.av.currentItem?.audioMix == nil && p.playing, "karaoke off, music goes on")
         }

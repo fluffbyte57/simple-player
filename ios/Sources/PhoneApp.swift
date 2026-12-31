@@ -34,7 +34,7 @@ struct RootView: View {
         .onChange(of: player.current) { _ in
             LockArt.prepare(player)                          // only possible while the app is open, so the next few are made ahead
         }
-        .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
+        .alert("Simple Player", isPresented: Binding(get: { player.notice != nil && !open }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.openPlayer)) { _ in open = true }
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.closePlayer)) { _ in open = false }

@@ -137,8 +137,8 @@ final class Karaoke: ObservableObject {
         let backing = backing, length = song.duration
         work = Task { [weak self] in
             guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first, let tap = makeTap(backing), !Task.isCancelled else { return }
+            let which = self?.maker ?? .model
             if self?.model == nil {
-                let which = self?.maker ?? .model
                 let made = await Task.detached(priority: .userInitiated) { Karaoke.make(which) }.value
                 guard let self, !Task.isCancelled else { return }
                 guard let made else { self.stop(which == .apple ? "Apple's karaoke isn't available on this iPhone. Try Best quality." : "Karaoke couldn't be started on this iPhone."); return }
@@ -160,7 +160,7 @@ final class Karaoke: ObservableObject {
                 self?.look(p.av.currentTime().seconds)
                 // It has to be faster than the music
                 slow = Date().timeIntervalSince(began) > 5 ? slow + 1 : 0
-                if slow >= 3 { self?.stop("This iPhone isn't quick enough for karaoke."); return }
+                if slow >= 3 { self?.stop(which == .apple ? "This iPhone isn't quick enough for karaoke." : "This iPhone isn't quick enough for the best quality. Try Apple, under ... > Karaoke."); return }
             }
         }
     }
