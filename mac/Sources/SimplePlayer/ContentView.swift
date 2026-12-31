@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var picked = Set<Song.ID>()
     @State private var order: [KeyPathComparator<Song>] = []
     @State private var naming: Naming?
+    @State private var styling: Playlist?
+    @ObservedObject private var marks = Marks.shared
 
     struct Naming: Identifiable { let id = UUID(); var songs: [Song] = []; var renaming: Playlist? }
 
@@ -35,7 +37,7 @@ struct ContentView: View {
                 } detail: {
                     HStack(spacing: 0) {
                         table(shown)
-                        if sidePanel { Divider(); panel.frame(width: 300) }
+                        if sidePanel { Divider(); panel.frame(width: 340) }
                     }
                 }
                 Divider()
@@ -50,12 +52,13 @@ struct ContentView: View {
         .tint(.accent)
         .sheet(item: $naming) { n in
             NameSheet(renaming: n.renaming) { name in
-                if let p = n.renaming { let wasOpen = open == p.id; if let new = player.rename(p, to: name), wasOpen { open = new.id } } else {
+                if let p = n.renaming { let wasOpen = open == p.id; if let new = player.rename(p, to: name) { marks.renamed(p.name, name); if wasOpen { open = new.id } } } else {
                     let new = player.create(name, n.songs)
                     if n.songs.isEmpty { open = new.id }
                 }
             }
         }
+        .sheet(item: $styling) { IconPicker(list: $0) }
         .task { await player.scan() }
     }
 
@@ -64,7 +67,11 @@ struct ContentView: View {
             Label("All songs", systemImage: "music.note.list").tag("")
             Section("Playlists") {
                 ForEach(player.playlists) { p in
-                    Label(p.name, systemImage: "list.bullet").tag(p.id).contextMenu {
+                    HStack(spacing: 8) { PlaylistIcon(list: p, size: 26); Text(p.name).lineLimit(1) }.tag(p.id).contextMenu {
+                        Button("Play Next") { player.playNext(p.songs.compactMap { player.library[$0] }) }
+                        Button("Play Last") { player.playLast(p.songs.compactMap { player.library[$0] }) }
+                        Divider()
+                        Button("Change icon...") { styling = p }
                         Button("Rename...") { naming = Naming(renaming: p) }
                         Button("Move to Trash") { if open == p.id { open = "" }; player.delete(p) }
                     }
@@ -82,9 +89,18 @@ struct ContentView: View {
     }
 
     private func table(_ shown: [Song]) -> some View {
-        GeometryReader { geo in
-            // Tight: keep the quality columns and leave out the rest
-            if geo.size.width < 700 { narrow(shown) } else { wide(shown) }
+        VStack(spacing: 0) {
+            if list == nil && search.isEmpty {
+                let pins = Array(marks.sort(shown).pinned.prefix(Marks.most))
+                if !pins.isEmpty {
+                    PinGrid(songs: pins, play: { player.start($0, from: shown) }) { menu([$0], shown) }.padding(.horizontal, 16).padding(.vertical, 6)
+                    Divider()
+                }
+            }
+            GeometryReader { geo in
+                // Tight: keep the quality columns and leave out the rest
+                if geo.size.width < 700 { narrow(shown) } else { wide(shown) }
+            }
         }
         .contextMenu(forSelectionType: Song.ID.self) { ids in
             menu(shown.filter { ids.contains($0.id) }, shown)
@@ -130,6 +146,10 @@ struct ContentView: View {
     @ViewBuilder private func menu(_ songs: [Song], _ shown: [Song]) -> some View {
         if let first = songs.first {
             Button("Play") { player.start(first, from: shown) }
+            Button("Play Next") { player.playNext(songs) }
+            Button("Play Last") { player.playLast(songs) }
+            Divider()
+            if songs.count == 1 { Button(marks.pinned(first) ? "Unpin" : "Pin to top") { player.togglePin(first) } }
             Menu("Add to playlist") {
                 ForEach(player.playlists.filter { $0.id != open }) { p in Button(p.name) { player.add(songs, to: p) } }
                 Divider()
@@ -163,8 +183,8 @@ struct ContentView: View {
         VStack(spacing: 0) {
             if roomOn { RoomView(model: player.room, fancy: false).frame(height: words ? 260 : nil).frame(maxHeight: words ? 260 : .infinity) }
             if roomOn && words { Divider() }
-            if words { LyricsView() }
-        }.background(Color(0x17191D))
+            if words { SingAlong(size: 25).padding(.horizontal, 18) }
+        }.background(CoverGlow())
     }
 }
 
@@ -196,6 +216,7 @@ struct BottomBar: View {
     @Binding var showLyrics: Bool
     @Binding var showRoom: Bool
     var startFirst: () -> Void = {}
+    @State private var queue = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -215,9 +236,11 @@ struct BottomBar: View {
                         Text(s.fullQualityText).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if player.canRoom && !player.fancy { Button("3D room") { showRoom.toggle() }.foregroundColor(showRoom ? .accent : .secondary) }
-                    if player.canRoom || player.fancy { Button(player.fancy ? "Exit fancy" : "Fancy Atmos") { player.setFancy(!player.fancy) }.foregroundColor(player.fancy ? .accent : .secondary) }
-                }.buttonStyle(.plain).font(.system(size: 12)).frame(height: 20)
+                    if player.canRoom && !player.fancy { pill("3D room", showRoom) { showRoom.toggle() } }
+                    if player.canRoom || player.fancy { pill(player.fancy ? "Exit fancy" : "Fancy Atmos", player.fancy) { player.setFancy(!player.fancy) } }
+                    if player.lyrics != nil { pill("Lyrics", showLyrics) { showLyrics.toggle() } }
+                    pill("Up Next", queue) { queue.toggle() }.popover(isPresented: $queue, arrowEdge: .top) { UpNextList() }
+                }.frame(height: 26)
                 HStack {
                     Text(Song.time(player.position)).monospacedDigit().frame(width: 46, alignment: .leading)
                     Slider(value: $player.position, in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }
@@ -226,29 +249,76 @@ struct BottomBar: View {
                 }.foregroundColor(.secondary).controlSize(.small)
             }
             VStack(spacing: 8) {
-                HStack(spacing: 16) {
+                HStack(spacing: 7) {
                     button("shuffle", player.shuffle ? "Shuffle: on" : "Shuffle: off", player.shuffle ? .accent : .secondary) { player.shuffle.toggle() }
                     button("backward.fill", "Previous") { player.previous() }
-                    button(player.playing ? "pause.fill" : "play.fill", player.playing ? "Pause (Space)" : "Play (Space)", size: 24) { if player.current == nil { startFirst() } else { player.toggle() } }.frame(width: 30)
+                    button(player.playing ? "pause.fill" : "play.fill", player.playing ? "Pause (Space)" : "Play (Space)", size: 20, room: 46) { if player.current == nil { startFirst() } else { player.toggle() } }
                     button("forward.fill", "Next") { player.step(1) }
                     button(player.repeats == .one ? "repeat.1" : "repeat", ["Repeat: off", "Repeat: all", "Repeat: this song"][player.repeats.rawValue], player.repeats == .off ? .secondary : .accent) {
                         player.repeats = Player.Repeat(rawValue: (player.repeats.rawValue + 1) % 3)!
                     }
-                }
+                }.glassGroup(6)
                 HStack {
                     Image(systemName: "speaker.wave.2.fill").foregroundColor(.secondary)
                     Slider(value: $player.volume).controlSize(.small).accessibilityLabel("Volume")
-                    Button("Lyrics") { showLyrics.toggle() }.buttonStyle(.plain).foregroundColor(showLyrics ? .accent : .secondary).opacity(player.lyrics == nil ? 0 : 1).disabled(player.lyrics == nil)
+                    Menu {
+                        Picker("Between songs", selection: $player.fade) { FadeChoices() }.pickerStyle(.inline)
+                    } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Transition between songs").accessibilityLabel("Transition between songs")
                 }
-            }.frame(width: 210)
-        }.padding(.horizontal, 14).padding(.vertical, 10).background(Color(0x1E2126))
+            }.frame(width: 220)
+        }.padding(.horizontal, 14).padding(.vertical, 10).background { if player.fancy { Color.black.opacity(0.35) } else { BarGlow() } }
     }
 
     private func chip(_ text: String, _ good: Bool) -> some View {
         Text(text).font(.system(size: 12)).foregroundColor(good ? .accent : .secondary).padding(.horizontal, 6).padding(.vertical, 1)
             .overlay(RoundedRectangle(cornerRadius: 3).stroke(good ? Color.accent : Color.secondary.opacity(0.5))).fixedSize()
     }
-    private func button(_ icon: String, _ name: String, _ color: Color = .primary, size: CGFloat = 16, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size)) }.buttonStyle(.plain).foregroundColor(color).help(name).accessibilityLabel(name)
+    private func button(_ icon: String, _ name: String, _ color: Color = .primary, size: CGFloat = 14, room: CGFloat = 36, _ action: @escaping () -> Void) -> some View {
+        GlassButton(icon: icon, name: name, size: size, room: room, color: color, action: action)
     }
+    private func pill(_ text: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(text).font(.system(size: 12, weight: .medium)).foregroundColor(on ? .accent : .primary).padding(.horizontal, 11).frame(height: 24).contentShape(Capsule()) }.buttonStyle(.plain).glass().fixedSize()
+    }
+}
+
+struct FadeChoices: View {
+    var body: some View { Text("No transition").tag(0.0); Text("Fade out, 3 seconds").tag(3.0); Text("Fade out, 6 seconds").tag(6.0); Text("Fade out, 10 seconds").tag(10.0) }
+}
+
+// A hint of the cover's colours behind the controls, for the glass to pick up
+private struct BarGlow: View {
+    @EnvironmentObject var player: Player
+    var body: some View {
+        let p = Palette.of(player.current?.id ?? "", player.cover)
+        ZStack {
+            Color(0x1E2126)
+            if player.cover != nil { LinearGradient(colors: [Color(platform: p.main).opacity(0.5), Color(platform: p.deep).opacity(0.5), Color(platform: p.main).opacity(0.3)], startPoint: .leading, endPoint: .trailing) }
+        }.animation(.easeInOut(duration: 0.6), value: player.cover)
+    }
+}
+
+// What plays after this song. Drag to reorder, double-click to jump.
+struct UpNextList: View {
+    @EnvironmentObject var player: Player
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Up Next").font(.headline).padding(14)
+            Divider()
+            List {
+                ForEach(player.upNext) { q in
+                    HStack(spacing: 10) {
+                        Thumb(song: q.song, size: 34)
+                        VStack(alignment: .leading, spacing: 1) { Text(q.song.title); Text(q.song.artist).font(.caption).foregroundColor(.secondary) }.lineLimit(1)
+                        Spacer(minLength: 4)
+                        if q.kind != .list { Text(q.kind == .next ? "Next" : "Last").font(.caption).foregroundColor(.accent) }
+                        Button { remove(q) } label: { Image(systemName: "xmark").font(.caption) }.buttonStyle(.plain).foregroundColor(.secondary).help("Remove").accessibilityLabel("Remove \(q.song.title)")
+                    }.contentShape(Rectangle()).onTapGesture(count: 2) { player.jump(to: q) }
+                        .contextMenu { Button("Play now") { player.jump(to: q) }; Button("Remove") { remove(q) } }
+                }.onMove { player.moveUpNext($0, $1) }
+            }
+            .scrollContentBackground(.hidden)
+            .overlay { if player.upNext.isEmpty { Text("Nothing queued.\nRight-click a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary).padding() } }
+        }.frame(width: 340, height: 420)
+    }
+    private func remove(_ q: QueueItem) { if let i = player.upNext.firstIndex(where: { $0.id == q.id }) { player.removeUpNext(IndexSet(integer: i)) } }
 }

@@ -39,13 +39,24 @@ enum SelfTest {
             check(Playlist.load(list.url)?.songs == songs.prefix(3).map(\.id), "playlist saves and loads without doubles")
             check(p.problem(withName: name) != nil && p.problem(withName: "a/b") != nil && p.problem(withName: "Fine") == nil, "playlist name checks")
             p.delete(list)
+            // Queue, pins, icons and word timing
+            let few = Array(songs.prefix(4)); p.shuffle = false; p.start(few[1], from: few); p.playNext([few[3]]); p.playLast([few[0]])
+            check(p.upNext.map(\.song) == [few[3], few[2], few[3], few[0]], "Play Next and Play Last"); p.removeUpNext(IndexSet(integer: 0)); check(p.upNext.count == 3, "remove from Up Next")
+            let marks = Marks.shared, had = songs.filter { marks.pinned($0) }
+            for s in songs.prefix(6) { marks.pin(s, true) }
+            check(marks.sort(songs).pinned.count == 6 && Marks().pinned(songs[0]), "six pins, and they're remembered")
+            let named = p.create("Night drive", few), plain = p.create("Tones", few); marks.set(.init(symbol: "moon.stars.fill", color: Marks.colors[6]), for: named)
+            check(Marks().icon(named)?.symbol == "moon.stars.fill", "playlist icons are remembered")
+            let guess = Lyrics.parse("[00:01.00]one two three\n[00:03.00]four five sixes\n[00:05.00]seven eight\n[00:20.00]nine ten")!
+            check(guess.allSatisfy { !$0.words.isEmpty && abs($0.words[0].start - $0.time!) < 0.001 } && guess[2].words.last!.end < 8, "words get their time from the lines")
+            defer { for s in songs where !had.contains(s) { marks.pin(s, false) }; marks.set(nil, for: named); p.delete(named); p.delete(plain) }
             // The room, with made-up sounds
             p.room.now = { SelfTest.sounds() }
             p.room.spectrum = { (0..<48).map { i in 0.45 + 0.35 * sin(Double(i) * 0.4 + Date().timeIntervalSinceReferenceDate * 3) } }
             if let s = songs.first(where: { Lyrics.forSong($0.url) != nil }) {
                 p.repeats = .one
                 p.start(s, from: songs); await wait(1); p.pretendAtmos()
-                UserDefaults.standard.set(false, forKey: "room"); await wait(1); shot("1-library")
+                UserDefaults.standard.set(false, forKey: "room"); await wait(1.5); p.seek(3.8); await wait(0.6); shot("1-library")
                 UserDefaults.standard.set(true, forKey: "room"); await wait(2); shot("2-room")
                 UserDefaults.standard.set(false, forKey: "lyrics"); UserDefaults.standard.set(false, forKey: "room"); await wait(1); shot("4-wide"); UserDefaults.standard.removeObject(forKey: "lyrics")
                 p.setFancy(true); await wait(4); p.pretendAtmos(); await wait(1); shot("3-fancy")

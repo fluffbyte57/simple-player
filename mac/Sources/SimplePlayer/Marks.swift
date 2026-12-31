@@ -11,7 +11,7 @@ final class Marks: ObservableObject {
 
     init() { if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) { _saved = Published(initialValue: s) } }
 
-    private func short(_ s: Song) -> String { s.id.replacingOccurrences(of: Playlist.music.path + "/", with: "") }     // the app's folder moves with every update
+    private func short(_ s: Song) -> String { Playlist.short(s.id) }
     static let most = 6
     func pinned(_ s: Song) -> Bool { saved.pins.contains(short(s)) }
     func pin(_ s: Song, _ on: Bool) { saved.pins.removeAll { $0 == short(s) }; if on { saved.pins.insert(short(s), at: 0) } }
@@ -35,7 +35,7 @@ final class Marks: ObservableObject {
 extension Player {
     func togglePin(_ s: Song) {
         let marks = Marks.shared
-        if !marks.pinned(s) && marks.sort(Array(library.values)).pinned.count >= Marks.most { notice = "You can pin up to \(Marks.most) songs. Unpin one first."; return }
+        if !marks.pinned(s) && marks.sort(Array(library.values)).pinned.count >= Marks.most { alert("You can pin up to \(Marks.most) songs.", "Unpin one first."); return }
         withAnimation { marks.pin(s, !marks.pinned(s)) }
     }
 }
@@ -46,19 +46,31 @@ struct PinGrid<Choices: View>: View {
     let songs: [Song]
     let play: (Song) -> Void
     @ViewBuilder let choices: (Song) -> Choices
+    #if os(macOS)
+    private let least = 56.0, most = 112.0          // six fit in one row, even in a small window
+    #else
+    private let least = 98.0, most = 180.0
+    #endif
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 180), spacing: 12, alignment: .top)], spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: least, maximum: most), spacing: 12, alignment: .top)], spacing: 16) {
             ForEach(songs) { s in
-                Menu { choices(s) } label: {
-                    VStack(spacing: 6) {
-                        Color.clear.aspectRatio(1, contentMode: .fit).overlay { GeometryReader { g in Thumb(song: s, size: g.size.width, corner: 12) } }
-                        Text(s.title).font(.subheadline.weight(.semibold)).foregroundColor(s == player.current ? .accent : .primary).lineLimit(1)
-                    }.contentShape(Rectangle())
-                } primaryAction: { play(s) }
+                #if os(macOS)
+                Button { play(s) } label: { tile(s) }.contextMenu { choices(s) }.help(s.title)
+                    .buttonStyle(.plain).accessibilityLabel("\(s.title), \(s.artist), pinned")
+                #else
+                Menu { choices(s) } label: { tile(s) } primaryAction: { play(s) }
                     .menuStyle(.button).buttonStyle(.plain).accessibilityLabel("\(s.title), \(s.artist), pinned")
+                #endif
             }
         }.padding(.vertical, 6)
+    }
+
+    private func tile(_ s: Song) -> some View {
+        VStack(spacing: 6) {
+            Color.clear.aspectRatio(1, contentMode: .fit).overlay { GeometryReader { g in Thumb(song: s, size: g.size.width, corner: 12, large: true) } }
+            Text(s.title).font(.subheadline.weight(.semibold)).foregroundColor(s == player.current ? .accent : .primary).lineLimit(1)
+        }.contentShape(Rectangle())
     }
 }
 
@@ -100,9 +112,20 @@ struct IconPicker: View {
     let list: Playlist
 
     var body: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            choices
+            Divider()
+            HStack { Text(list.name).font(.headline).lineLimit(1); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding(14)
+        }.frame(width: 460, height: 560)
+        #else
+        NavigationStack { choices.navigationTitle(list.name).navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } } }.presentationDetents([.large])
+        #endif
+    }
+
+    private var choices: some View {
         let now = marks.icon(list), color = now?.color ?? Marks.colors[5]
-        NavigationStack {
-            ScrollView {
+        return ScrollView {
                 VStack(spacing: 24) {
                     PlaylistIcon(list: list, size: 130).padding(.top, 12)
                     HStack(spacing: 10) { ForEach(Marks.colors, id: \.self) { c in
@@ -117,8 +140,6 @@ struct IconPicker: View {
                     } }
                     if now != nil { Button("Use the covers instead") { marks.set(nil, for: list) } }
                 }.padding(20)
-            }
-            .navigationTitle(list.name).navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } }
-        }.presentationDetents([.large])
+        }
     }
 }

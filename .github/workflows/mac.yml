@@ -3,20 +3,37 @@ on:
   push: { branches: [mac], paths: [mac/**, src/**, lib/**, .github/workflows/mac.yml] }
   workflow_dispatch:
 permissions: { contents: read }
+concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   build:
-    runs-on: macos-latest
+    # Two kinds of Macs, because GitHub is sometimes short of one of them
+    strategy: { fail-fast: false, matrix: { mac: [macos-latest, macos-15-intel] } }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 10.0.x }
+      - name: Use the newest Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -z "$X" ] || sudo xcode-select -s "$X"; xcodebuild -version
       - name: Build for release
         run: bash mac/build.sh release && mv mac/build/SimplePlayer-mac.zip . && file "mac/build/Simple Player.app/Contents/MacOS/"* && du -sh "mac/build/Simple Player.app"
       - uses: actions/upload-artifact@v4
-        with: { name: SimplePlayer-mac, path: SimplePlayer-mac.zip }
+        with: { name: "SimplePlayer-mac-${{ matrix.mac }}", path: SimplePlayer-mac.zip }
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Use the newest Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -z "$X" ] || sudo xcode-select -s "$X"; xcodebuild -version
+      - run: bash mac/build.sh debug
       - name: Make test sounds
-        run: bash mac/test-sounds.sh
+        run: bash mac/test-sounds.sh && bash ios/test-songs.sh
       - name: Test the decoder helper
         run: |
           D="mac/build/Simple Player.app/Contents/MacOS/decoder"
@@ -25,13 +42,12 @@ jobs:
           time "$D" "/tmp/songs/07 raw.ec3" headphones 96000 | wc -c
       - name: Test the app
         run: |
-          bash mac/build.sh debug
           APP="mac/build/Simple Player.app/Contents/MacOS/Simple Player"
           "$APP" --selftest /tmp/songs --stay > /tmp/test.txt 2>&1 & PID=$!
-          for i in $(seq 90); do grep -qE 'ALL PASSED|FAILED$' /tmp/test.txt && break; kill -0 $PID 2>/dev/null || break; sleep 1; done
+          for i in $(seq 150); do grep -qE 'ALL PASSED|FAILED$' /tmp/test.txt && break; kill -0 $PID 2>/dev/null || break; sleep 1; done
           sleep 1
           kill $PID 2>/dev/null || true; grep TEST /tmp/test.txt || true; echo ---; grep -v TEST /tmp/test.txt | head -40 || true
           grep -q 'ALL PASSED' /tmp/test.txt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: test-pictures, path: "/tmp/[0-9]-*.png", if-no-files-found: ignore }
+        with: { name: "test-pictures", path: "/tmp/[0-9]-*.png", if-no-files-found: ignore }

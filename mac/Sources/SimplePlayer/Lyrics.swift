@@ -1,7 +1,7 @@
 import Foundation
 
 struct LyricLine: Identifiable, Equatable {
-    struct Word: Equatable { var text: String, start: Double, end: Double }
+    struct Word: Equatable { var text: String, start: Double, end: Double; var glued = false }      // glued: the next one follows without a space
     let id: Int; let time: Double?; let text: String
     var words: [Word] = []                          // when each word is sung; empty without times
 }
@@ -71,7 +71,10 @@ enum Lyrics {
             if word.isEmpty { if !p.1.isEmpty { joined = false }; continue }
             let end = i + 1 < parts.count ? parts[i + 1].0 : 0
             // Parts of one word stay together
-            if joined, p.1.first?.isWhitespace == false, let last = words.last, !hasNoSpaces(word) { words[words.count - 1] = .init(text: last.text + word, start: last.start, end: end) } else { words.append(.init(text: word, start: p.0, end: end)) }
+            if joined, p.1.first?.isWhitespace == false, let last = words.last, !hasNoSpaces(word) { words[words.count - 1] = .init(text: last.text + word, start: last.start, end: end) } else {
+                if joined && !words.isEmpty { words[words.count - 1].glued = true }
+                words.append(.init(text: word, start: p.0, end: end))
+            }
             joined = p.1.last?.isWhitespace == false
         }
         return words
@@ -79,9 +82,10 @@ enum Lyrics {
 
     // Most files only say when a line starts. The lines around it show how fast this part is sung,
     // and long words get more of the time than short ones.
+    private static let hold = 2.6                   // singers hold the last word of a line, by about this many syllables (measured on real songs)
     private static func withWords(_ lines: [LyricLine]) -> [LyricLine] {
         var lines = lines
-        let split = lines.map { pieces($0.text) }, sizes = split.map { $0.map(beats) }, totals = sizes.map { $0.reduce(0.6, +) }
+        let split = lines.map { pieces($0.text) }, sizes = split.map { $0.map { beats($0.text) } }, totals = sizes.map { $0.reduce(hold, +) }
         // The time until the next line. Two lines at the same moment (a translation) share it.
         var room = [Double?](repeating: nil, count: lines.count)
         for i in lines.indices.reversed() where i + 1 < lines.count {
@@ -101,8 +105,8 @@ enum Lyrics {
             let whole = min(limit, max(0.6, totals[i] * pace * 1.1))
             var at = lines[i].time!
             for (n, word) in split[i].enumerated() {
-                let long = whole * (sizes[i][n] + (n == split[i].count - 1 ? 0.6 : 0)) / totals[i]        // the last word is usually held
-                lines[i].words.append(.init(text: word, start: at, end: at + long)); at += long
+                let long = whole * (sizes[i][n] + (n == split[i].count - 1 ? hold : 0)) / totals[i]
+                lines[i].words.append(.init(text: word.text, start: at, end: at + long, glued: word.glued)); at += long
             }
         }
         return lines
@@ -111,17 +115,19 @@ enum Lyrics {
     // Japanese and Chinese are written without spaces, so there every character counts as a word
     private static func noSpaces(_ c: Character) -> Bool { c.unicodeScalars.first.map { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value) } ?? false }
     static func hasNoSpaces(_ s: String) -> Bool { s.contains(where: noSpaces) }
-    private static func pieces(_ text: String) -> [String] {
-        let gap = hasNoSpaces(text) ? "\u{00A0}" : ""         // these lines are shown without gaps, so real spaces go with the word
-        return text.split(separator: " ").flatMap { token -> [String] in
-            guard token.contains(where: noSpaces) else { return [String(token) + gap] }
+    private static func pieces(_ text: String) -> [(text: String, glued: Bool)] {
+        text.split(separator: " ").flatMap { token -> [(text: String, glued: Bool)] in
+            let single = token.contains(where: noSpaces)
             var out: [String] = []
             for c in token {
+                if !single {                        // "oh-oh-oh" is sung one part at a time
+                    if let last = out.last, let end = last.last, "-–—".contains(end), last.contains(where: { $0.isLetter }), c.isLetter { out.append(String(c)) } else if out.isEmpty { out = [String(c)] } else { out[out.count - 1].append(c) }
+                    continue
+                }
                 let alone = noSpaces(c) && !"ゃゅょぁぃぅぇぉっャュョァィゥェォッー".contains(c)
                 if out.isEmpty || alone || (c.isLetter && !noSpaces(c) && noSpaces(out[out.count - 1].last!)) { out.append(String(c)) } else { out[out.count - 1].append(c) }
             }
-            out[out.count - 1] += gap
-            return out
+            return out.enumerated().map { ($0.element, $0.offset < out.count - 1) }
         }
     }
 

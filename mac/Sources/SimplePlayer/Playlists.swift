@@ -14,7 +14,16 @@ struct Playlist: Identifiable, Hashable {
     static let folder = music.appendingPathComponent("Playlists")
     #endif
 
-    // On the iPhone the app's folder moves with every update, so songs are written relative to the playlist
+    // A song's path that stays the same: on the iPhone the app's folder moves with every update
+    static func short(_ path: String) -> String {
+        #if os(iOS)
+        return path.replacingOccurrences(of: music.path + "/", with: "")
+        #else
+        return path
+        #endif
+    }
+
+    // For the same reason songs are written relative to the playlist there
     private func written(_ path: String) -> String {
         #if os(iOS)
         let root = Playlist.music.path + "/"

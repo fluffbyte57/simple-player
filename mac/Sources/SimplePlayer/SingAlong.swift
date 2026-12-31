@@ -63,9 +63,9 @@ private struct SungList: View {
                             .onTapGesture { if timed { browsing = false; seek(p.start) } }
                             .id(p.id)
                     }
-                }.padding(.top, 14).padding(.bottom, timed ? 260 : 40)
+                }.padding(.top, 14).padding(.bottom, timed ? 260 : 40).padding(.horizontal, SungList.room)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.hidden).padding(.horizontal, -SungList.room)
             .mask { VStack(spacing: 0) { fade(.bottom).frame(height: 24); Color.black; fade(.top).frame(height: 70) } }
             .modifier(ByHand { browsing = true; touched += 1 })
             .task(id: touched) {
@@ -85,6 +85,7 @@ private struct SungList: View {
         guard let now else { return .next }
         return n == now || together ? .now : n < now ? .past : .next
     }
+    static let room: CGFloat = 18                   // space at the sides for the glow and the blur, which would be cut off otherwise
     private let spot = UnitPoint(x: 0, y: 0.22)
     private func follow(_ scroll: ScrollViewProxy, _ n: Int?) {
         guard timed, let id = n.map({ parts[$0].id }) ?? parts.first?.id else { return }
@@ -97,7 +98,7 @@ private struct ByHand: ViewModifier {
     let action: () -> Void
     init(_ action: @escaping () -> Void) { self.action = action }
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) { content.onScrollPhaseChange { _, new in if new == .interacting || new == .decelerating { action() } } } else {
+        if #available(iOS 18.0, macOS 15.0, *) { content.onScrollPhaseChange { _, new in if new == .interacting || new == .decelerating { action() } } } else {
             content.simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in action() })
         }
     }
@@ -133,10 +134,10 @@ private struct PartView: View, Equatable {
     }
 
     private func line(_ l: LyricLine, _ t: Double) -> some View {
-        Flow(space: Lyrics.hasNoSpaces(l.text) ? 0 : size * 0.25, lines: size * 0.1) {
+        Flow(space: size * 0.25, lines: size * 0.1) {
             ForEach(Array(words(l).enumerated()), id: \.offset) { _, w in
                 let p = state == .past ? 1 : state == .now ? max(0, min(1, (t - w.start) / max(0.05, w.end - w.start))) : 0
-                word(w, p)
+                word(w, p).layoutValue(key: Glued.self, value: w.glued)
             }
         }
         .accessibilityElement(children: .ignore).accessibilityLabel(l.text).accessibilityAddTraits(state == .plain ? .isStaticText : .isButton)
@@ -145,21 +146,22 @@ private struct PartView: View, Equatable {
     private func word(_ w: LyricLine.Word, _ p: Double) -> some View {
         let text = Text(w.text).font(.system(size: size, weight: .heavy)), lit = state == .now && p > 0
         let up = state == .now && !calm ? sin(p * .pi / 2) : 0, swell = state == .now && !calm ? sin(p * .pi) : 0, held = min(1, max(0, w.end - w.start - 0.7))
+        let grow = swell * (0.01 + held * 0.018) * min(1, 6 / Double(max(1, w.text.count)))      // long words grow less, so it looks the same
         return text.foregroundColor(.white.opacity(state == .plain ? 0.9 : 0.42))
             .overlay {
                 text.foregroundColor(.white)
                     .mask { sweep(p) }
-                    .shadow(color: .white.opacity(0.7 * held * swell), radius: size * 0.25)
+                    .shadow(color: .white.opacity(0.4 * held * swell), radius: size * 0.2)
                     .opacity(lit ? 1 : 0)
             }
-            .scaleEffect(1 + swell * (0.035 + held * 0.05), anchor: .bottom)
-            .offset(y: -up * size * 0.08)
+            .scaleEffect(1 + grow, anchor: .bottom)
+            .offset(y: -up * size * 0.045)
             .animation(.easeOut(duration: 0.45), value: state)
     }
 
     @ViewBuilder private func sweep(_ p: Double) -> some View {
         if p >= 1 { Color.black } else {
-            let full = max(0, p * 1.3 - 0.3), none = max(0.001, min(1, p * 1.3))
+            let full = max(0, p * 1.2 - 0.2), none = min(1, 0.12 + p * 1.1)        // the front runs a little ahead, or it looks late
             LinearGradient(stops: [Gradient.Stop(color: .black, location: full), Gradient.Stop(color: .clear, location: none)], startPoint: .leading, endPoint: .trailing)
         }
     }
@@ -180,6 +182,8 @@ private struct PartView: View, Equatable {
     }
 }
 
+private struct Glued: LayoutValueKey { static let defaultValue = false }
+
 // Words side by side, going on in the next line when they don't fit.
 private struct Flow: Layout {
     let space: CGFloat, lines: CGFloat
@@ -191,7 +195,7 @@ private struct Flow: Layout {
             if s.width > width { s = v.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
             if x > 0 && x + s.width > width + 0.5 { x = 0; y += row + lines; row = 0 }
             out.append(CGRect(origin: CGPoint(x: x, y: y), size: s))
-            x += s.width + space; row = max(row, s.height); widest = max(widest, x - space)
+            row = max(row, s.height); widest = max(widest, x + s.width); x += s.width + (v[Glued.self] ? 0 : space)
         }
         return (out, CGSize(width: min(widest, width), height: y + row))
     }

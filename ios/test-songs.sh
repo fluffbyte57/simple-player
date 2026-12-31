@@ -12,4 +12,4 @@ song "14 dolor" "Dolor Sit" "The Placeholders" "Ipsum" "Pop" 349 0x12355b 0x6fd3
 song "15 draft" "Second Draft" "Sample & Hold" "Placeholder Nights" "Electronic" 392 0x3a1c00 0xffc15e
 song "16 stand" "Please Stand By" "Test Pattern & The Placeholders" "Color Bars" "Rock" 440 0x222222 0xdddddd
 # Made-up words with a long break in the middle
-printf '[00:01.00]Paper boats are floating down the river\n[00:04.00]Folded out of yesterday\n[00:07.00]Every little corner holds a wonder, and the water carries it away\n[00:12.00]Slowly, slowly\n[00:24.00]Back again when morning comes around\n[00:28.00]Paper boats are never really lost\n' > "11 paper.lrc"
+printf '[00:01.00]Paper boats are floating down the river\n[00:04.00]Folded out of yesterday\n[00:07.00]Every little corner holds a wonder, and the water carries it away\n[00:12.00]Oh-oh-oh, slowly, oh-oh\n[00:24.00]Back again when morning comes around\n[00:28.00]Paper boats are never really lost\n' > "11 paper.lrc"

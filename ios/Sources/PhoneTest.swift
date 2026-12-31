@@ -35,6 +35,7 @@ enum PhoneTest {
             let songs = p.library.values.sorted { $0.id < $1.id }
             for s in songs { say("song  \(s.url.lastPathComponent): \(s.title) | \(s.artist) | \(s.fullQualityText) | \(s.losslessText) | atmos \(s.atmosText) | \(s.timeText)") }
             check(songs.count >= 9, "found \(songs.count) songs")
+            if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             await pieces(p, songs, check)
             for name in ["06 surround.m4a", "07 raw.ec3"] {
                 guard let s = songs.first(where: { $0.url.lastPathComponent == name }) else { continue }
@@ -130,12 +131,23 @@ enum PhoneTest {
         for (i, slide) in story.slides.enumerated() { if let c = ReplayCard.picture(story, slide, art), Int(c.size.width * c.scale) == 1080 { good += 1; try? c.pngData()?.write(to: out.appendingPathComponent("card-\(i + 1)-\(slide.rawValue).png")) } }
         check(good == story.slides.count, "\(good) share pictures made")
 
+        NotificationCenter.default.post(name: tab, object: 2); await wait(1); await shot("8-replay")
+        NotificationCenter.default.post(name: PhoneTest.story, object: story); await wait(2.5)
+        NotificationCenter.default.post(name: PhoneTest.slide, object: 1); await wait(2); await shot("9-story")
+        NotificationCenter.default.post(name: PhoneTest.story, object: nil); await wait(1)
+        NotificationCenter.default.post(name: tab, object: 0); await wait(0.5)
+    }
+
+    // What changed last, on its own so there are pictures quickly
+    static func looks(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        p.volume = 0; p.shuffle = false; p.repeats = .off
         // Word timing: worked out from the lines, or read from the file
         let guess = Lyrics.parse("[00:01.00]one two three\n[00:03.00]four five sixes\n[00:05.00]seven eight\n[00:20.00]nine ten eleven")!
         check(guess.allSatisfy { $0.words.count == $0.text.split(separator: " ").count && abs($0.words[0].start - $0.time!) < 0.001 && zip($0.words, $0.words.dropFirst()).allSatisfy { $0.end <= $1.start + 0.001 } } && guess[0].words.last!.end <= 3 && guess[2].words.last!.end < 8, "words get their time from the lines: \(guess.map { String(format: "%.1f-%.1f", $0.words[0].start, $0.words.last!.end) })")
         let exact = Lyrics.parse("[00:01.00]<00:01.00>one <00:01.50>two<00:01.80>fold <00:02.50>three<00:02.90>\n[00:05.00]four")!
         check(exact[0].text == "one twofold three" && exact[0].words == [.init(text: "one", start: 1, end: 1.5), .init(text: "twofold", start: 1.5, end: 2.5), .init(text: "three", start: 2.5, end: 2.9)], "exact word times are used: \(exact[0].words)")
-        check(Lyrics.parse("[00:01.00]きょうは good 日\n[00:04.00]x")![0].words.map(\.text) == ["きょ", "う", "は\u{00A0}", "good\u{00A0}", "日\u{00A0}"], "lines without spaces are split by character")
+        check(Lyrics.parse("[00:01.00]きょうは good 日\n[00:04.00]x")![0].words.map(\.text) == ["きょ", "う", "は", "good", "日"], "lines without spaces are split by character")
+        let ohs = Lyrics.parse("[00:01.00]Oh-oh-oh, well-known\n[00:04.00]x")![0].words; check(ohs.map(\.text) == ["Oh-", "oh-", "oh,", "well-", "known"] && ohs.map(\.glued) == [true, true, false, true, false], "words with dashes light up part by part")
         if let sing = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }) {
             p.start(sing, from: songs); await wait(1); NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
             NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1)
@@ -156,11 +168,7 @@ enum PhoneTest {
         check(marks.sort(songs).pinned.count == Marks.most && p.notice != nil, "six pins at most: \(marks.sort(songs).pinned.count)"); p.notice = nil
         await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) }; NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
         for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
-        NotificationCenter.default.post(name: tab, object: 2); await wait(1); await shot("8-replay")
-        NotificationCenter.default.post(name: PhoneTest.story, object: story); await wait(2.5)
-        NotificationCenter.default.post(name: PhoneTest.slide, object: 1); await wait(2); await shot("9-story")
-        NotificationCenter.default.post(name: PhoneTest.story, object: nil); await wait(1)
-        NotificationCenter.default.post(name: tab, object: 0); await wait(0.5)
+        NotificationCenter.default.post(name: tab, object: 0)
     }
 
     static func lockScreen(_ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {

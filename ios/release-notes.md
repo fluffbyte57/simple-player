@@ -1,6 +1,11 @@
 **Big pins and sing-along lyrics.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.4.0**
+**New in 1.4.1**
+- Lyrics are no longer cut off at the left edge while they're sung.
+- The bounce is calmer, and "oh-oh-oh" lights up one part at a time.
+- Words later in a line used to light up too late. That's closer now.
+
+**From 1.4.0**
 - **Pinned songs are big covers** at the top of Songs, up to six. Tap one to play it, hold it for the menu.
 - **Lyrics you can sing along with:** big bold words that start out grey and turn white as they're sung, with a little lift. Other lines are blurred, and tapping a line jumps to it.
 - **Three dots** fill up during breaks of more than 5 seconds.
