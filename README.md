@@ -2,7 +2,7 @@
 
 A simple music player for the songs on your computer. Open it, and your music is there.
 
-**[Download for Windows](../../releases/latest)** · **[Download for Mac](../../releases/tag/mac-v1.1.0)**
+**[Download for Windows](../../releases/latest)** · **[Download for Mac](../../releases/tag/mac-v1.1.1)**
 
 ![Simple Player showing a song list with the quality of each song, the 3D room and lyrics](docs/player.png)
 
