@@ -65,8 +65,9 @@ private struct SungList: View {
                     }
                 }.padding(.top, 14).padding(.bottom, timed ? 260 : 40).padding(.horizontal, SungList.room)
             }
-            .scrollIndicators(.hidden).padding(.horizontal, -SungList.room)
+            .scrollIndicators(.hidden)
             .mask { VStack(spacing: 0) { fade(.bottom).frame(height: 24); Color.black; fade(.top).frame(height: 70) } }
+            .padding(.horizontal, -SungList.room)       // after the mask, or the mask cuts the extra room off again
             .modifier(ByHand { browsing = true; touched += 1 })
             .task(id: touched) {
                 guard touched > 0 else { return }

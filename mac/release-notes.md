@@ -1,7 +1,9 @@
 **The best parts of the iPhone app, now on the Mac.** For macOS 13 or later, on Apple silicon and Intel.
 
-**New in 1.1.1**
-- Lyrics are no longer cut off at the left edge while they're sung.
+**New in 1.1.2**
+- Lyrics are really no longer cut off at the left edge. The fix in 1.1.1 didn't work.
+
+**From 1.1.1**
 - The bounce is calmer, and "oh-oh-oh" lights up one part at a time.
 - Words later in a line used to light up too late. That's closer now.
 

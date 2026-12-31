@@ -57,6 +57,7 @@ enum SelfTest {
                 p.repeats = .one
                 p.start(s, from: songs); await wait(1); p.pretendAtmos()
                 UserDefaults.standard.set(false, forKey: "room"); await wait(1.5); p.seek(3.8); await wait(0.6); shot("1-library")
+                if let sing = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }) { p.start(sing, from: songs); await wait(1); p.seek(15); await wait(1.2); shot("5-dots"); await wait(0.5); p.start(s, from: songs); await wait(1); p.pretendAtmos() }
                 UserDefaults.standard.set(true, forKey: "room"); await wait(2); shot("2-room")
                 UserDefaults.standard.set(false, forKey: "lyrics"); UserDefaults.standard.set(false, forKey: "room"); await wait(1); shot("4-wide"); UserDefaults.standard.removeObject(forKey: "lyrics")
                 p.setFancy(true); await wait(4); p.pretendAtmos(); await wait(1); shot("3-fancy")
