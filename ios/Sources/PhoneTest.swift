@@ -162,7 +162,7 @@ enum PhoneTest {
             let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
             p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover")
             await extras(p, songs, check)
-            await sing(p, songs, check)
+            await karaoke(p, songs, check)
             NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
         }
 
@@ -190,7 +190,7 @@ enum PhoneTest {
     }
 
     // Lyric cards and karaoke
-    static func sing(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+    static func karaoke(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
         guard let paper = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }), let lyrics = Lyrics.forSong(paper.url) else { return }
         let art = await Library.cover(paper.url), out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         var good = 0

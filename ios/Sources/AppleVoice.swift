@@ -17,7 +17,7 @@ final class AppleVoice: VoiceRemover, @unchecked Sendable {
     private var late: Int?                                  // its answer comes a little later than the question
     private let best: Bool, boost: Float
 
-    init(boost: Float = 1.25) throws {
+    init(boost: Float = 1.3) throws {
         guard AudioComponentFindNext(nil, [AppleVoice.kind]) != nil else { throw CocoaError(.featureUnsupported) }
         if #available(iOS 18.0, macOS 15.0, *) { best = true } else { best = false }
         self.boost = boost

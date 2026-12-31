@@ -2,7 +2,7 @@
 
 **New in 1.6.0**
 - **Karaoke:** open the lyrics and tap the microphone. The app takes the voice out while the song plays, and a slider brings back as much of it as you like. It all happens on your iPhone, without internet.
-- **Two ways to do it,** under **... > Karaoke**: *Best quality* (a model made for music) or *Apple* (the voice isolation that's part of iOS, which leaves more of the singing in).
+- **Two ways to do it,** under **... > Karaoke**: *Best quality* (a model made for music) or *Apple* (the voice isolation that's part of iOS, which works well for one singer but leaves choirs in).
 - Karaoke needs more than 20% battery or a charger, and it's off in Low Power Mode or when the iPhone gets hot. Dolby Atmos songs play in stereo while it's on.
 - **Lyric cards:** hold a lyric line, pick up to five lines and a look, and share the picture. The cat can come along.
 
