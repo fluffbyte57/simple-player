@@ -1,6 +1,11 @@
 **The best parts of the iPhone app, now on the Mac.** For macOS 13 or later, on Apple silicon and Intel.
 
-**New in 1.1.0**
+**New in 1.1.1**
+- Lyrics are no longer cut off at the left edge while they're sung.
+- The bounce is calmer, and "oh-oh-oh" lights up one part at a time.
+- Words later in a line used to light up too late. That's closer now.
+
+**From 1.1.0**
 - **Pinned songs as big covers** above the song list, up to six. Right-click a song and choose **Pin to top**.
 - **Lyrics you can sing along with:** big bold words that start out grey and turn white as they're sung, with three dots during breaks of more than 5 seconds. Click a line to jump to it.
 - **Play Next, Play Last and Up Next:** right-click songs to queue them, then drag them around in **Up Next**.
@@ -11,7 +16,7 @@
 
 Most `.lrc` files only have a time for each line, so the app works out the words from the pace of the song. That's close, not perfect.
 
-**Not tried yet:** real Dolby Atmos songs and everyday use by hand. If something's off, please [open an issue](https://github.com/fluffbyte57/simple-player/issues).
+**Not tried yet:** Intel Macs by hand. If something's off, please [open an issue](https://github.com/fluffbyte57/simple-player/issues).
 
 **To use it**
 1. Download `SimplePlayer-mac.zip`, open it, and move **Simple Player** to Applications. If you have an older version there, replace it. Your playlists stay.
