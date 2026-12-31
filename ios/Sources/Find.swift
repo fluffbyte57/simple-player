@@ -81,7 +81,7 @@ enum Words {
 @MainActor
 final class Finder {
     static let shared = Finder()
-    static let enough = 0.6
+    nonisolated static let enough = 0.6
     struct Hit: Equatable { let found: Found; let score: Double }
 
     // Every song's lyrics as plain words, read once

@@ -264,8 +264,8 @@ enum PhoneTest {
     }
     static func upNextList(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
         p.volume = 0; p.shuffle = false; p.repeats = .one; p.start(songs.first { $0.url.lastPathComponent.hasPrefix("11") }!, from: songs.filter { !$0.unreadable })
-        NotificationCenter.default.post(name: openPlayer, object: nil); await wait(2); NotificationCenter.default.post(name: show, object: "queue"); await wait(1.5); let calm = UpNext.drawn; await wait(3); check(p.playing && UpNext.drawn - calm <= 1, "queue: the list stays still while music plays, drawn \(UpNext.drawn - calm) times in 3 seconds")
-            if let q = p.upNext.first { let n = UpNext.drawn; p.removeQueued([q.id]); await wait(1); check(UpNext.drawn > n && UpNext.drawn < n + 6 && !p.upNext.contains { $0.id == q.id }, "queue: the list follows when a song is removed") }
+        NotificationCenter.default.post(name: openPlayer, object: nil); await wait(2); NotificationCenter.default.post(name: show, object: "queue"); await wait(1.5); let calm = QueueList.drawn; await wait(3); check(p.playing && QueueList.drawn - calm <= 1, "queue: the list stays still while music plays, drawn \(QueueList.drawn - calm) times in 3 seconds")
+            if let q = p.upNext.first { let n = QueueList.drawn; p.removeQueued([q.id]); await wait(1); check(QueueList.drawn > n && QueueList.drawn < n + 6 && !p.upNext.contains { $0.id == q.id }, "queue: the list follows when a song is removed") }
         await shot("4-queue"); NotificationCenter.default.post(name: show, object: "queue"); await wait(1); p.repeats = .off
     }
 

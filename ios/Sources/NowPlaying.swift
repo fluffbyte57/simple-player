@@ -191,39 +191,50 @@ struct PhoneFancy: View {
 }
 
 // What plays after this song. Drag to reorder, swipe to remove, tap to jump.
-// It looks at the queue only, not at the whole player: that changes ten times a second while music plays, and the list
-// would be drawn again each time, right under the finger that's swiping.
 struct UpNext: View {
     let player: Player
-    @State private var items: [QueueItem]
     @Environment(\.dismiss) private var dismiss
-    init(_ p: Player) { player = p; _items = State(initialValue: p.upNext) }
+    init(_ p: Player) { player = p }
+    var body: some View {
+        NavigationStack {
+            QueueList(player: player).equatable()
+                .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+// The player screen below is drawn again ten times a second while music plays, and everything on top of it along with it.
+// This list says it's still the same as long as the player is, so it only changes when the queue does. Otherwise it would
+// be drawn again right under the finger that's swiping.
+struct QueueList: View, Equatable {
+    let player: Player
+    @State private var items: [QueueItem] = []
+    @State private var known = false
+    nonisolated static func == (a: QueueList, b: QueueList) -> Bool { a.player === b.player }
 
     var body: some View {
         #if DEBUG
-        let _ = UpNext.drawn += 1
+        let _ = QueueList.drawn += 1
         #endif
-        NavigationStack {
-            List {
-                ForEach(items) { q in
-                    Button { player.jump(to: q) } label: {
-                        HStack(spacing: 12) {
-                            Thumb(song: q.song, size: 42)
-                            VStack(alignment: .leading, spacing: 1) { Text(q.song.title).foregroundColor(.primary); Text(q.song.artist).font(.subheadline).foregroundColor(.secondary) }.lineLimit(1)
-                            Spacer()
-                            if q.kind != .list { Text(q.kind == .next ? "Next" : "Last").font(.caption).foregroundColor(.accent) }
-                        }
-                    }.listRowBackground(Color.clear)
-                }
-                .onDelete { at in let gone = Set(at.map { items[$0].id }); items.remove(atOffsets: at); player.removeQueued(gone) }
-                .onMove { from, to in items.move(fromOffsets: from, toOffset: to); player.reorderUpNext(items.map(\.id)) }
+        List {
+            ForEach(items) { q in
+                Button { player.jump(to: q) } label: {
+                    HStack(spacing: 12) {
+                        Thumb(song: q.song, size: 42)
+                        VStack(alignment: .leading, spacing: 1) { Text(q.song.title).foregroundColor(.primary); Text(q.song.artist).font(.subheadline).foregroundColor(.secondary) }.lineLimit(1)
+                        Spacer()
+                        if q.kind != .list { Text(q.kind == .next ? "Next" : "Last").font(.caption).foregroundColor(.accent) }
+                    }
+                }.listRowBackground(Color.clear)
             }
-            .listStyle(.plain).scrollContentBackground(.hidden)
-            .overlay { if items.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
-            .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .onDelete { at in let gone = Set(at.map { items[$0].id }); items.remove(atOffsets: at); player.removeQueued(gone) }
+            .onMove { from, to in items.move(fromOffsets: from, toOffset: to); player.reorderUpNext(items.map(\.id)) }
         }
-        .onReceive(player.queueChanged) { now in if now.map(\.id) != items.map(\.id) { withAnimation { items = now } } }
+        .listStyle(.plain).scrollContentBackground(.hidden)
+        .overlay { if known && items.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
+        .onAppear { items = player.upNext; known = true }
+        .onReceive(player.queueChanged) { now in if known, now.map(\.id) != items.map(\.id) { withAnimation { items = now } } }
     }
     #if DEBUG
     static var drawn = 0
