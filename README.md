@@ -2,7 +2,7 @@
 
 A simple music player for the songs on your computer. Open it, and your music is there.
 
-**[Download for Windows](../../releases/latest)** · **[Download for Mac (beta)](../../releases/tag/mac-v1.0.0-beta.1)**
+**[Download for Windows](../../releases/latest)** · **[Download for Mac](../../releases/tag/mac-v1.1.0)**
 
 ![Simple Player showing a song list with the quality of each song, the 3D room and lyrics](docs/player.png)
 
@@ -27,7 +27,7 @@ One click puts the room in full screen, with the album cover and a visualizer.
 
 **Windows:** download `SimplePlayer.exe` and open it. If Windows warns you, choose **More info**, then **Run anyway**. Atmos songs also need Microsoft's free [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 
-**Mac (macOS 13 or later):** download the zip, open it, and move Simple Player to Applications. The first time, macOS blocks it: go to **System Settings > Privacy & Security** and choose **Open Anyway**. This is a beta and hasn't been tried with real Atmos songs yet.
+**Mac (macOS 13 or later):** download the zip, open it, and move Simple Player to Applications. The first time, macOS blocks it: go to **System Settings > Privacy & Security** and choose **Open Anyway**. It hasn't been tried with real Atmos songs yet.
 
 The warnings appear because the app isn't signed with a paid developer account.
 
