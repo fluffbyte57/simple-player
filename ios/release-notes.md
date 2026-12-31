@@ -1,7 +1,10 @@
 **Big pins and sing-along lyrics.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.4.3**
-- Lyrics are really no longer cut off at the left edge. The fix in 1.4.1 didn't work.
+**New in 1.4.4**
+- Lyrics no longer slide left and right when the next line starts.
+
+**From 1.4.3**
+- Lyrics are no longer cut off at the left edge.
 
 **From 1.4.2**
 - The app picks up where you left off. Close it and open it again, and your queue, the song and the second it was at are still there. Press play to carry on.

@@ -1,7 +1,11 @@
 **The best parts of the iPhone app, now on the Mac.** For macOS 13 or later, on Apple silicon and Intel.
 
-**New in 1.1.2**
-- Lyrics are really no longer cut off at the left edge. The fix in 1.1.1 didn't work.
+**New in 1.1.3**
+- Lyrics no longer slide left and right when the next line starts.
+- No more scroll bar next to the lyrics.
+
+**From 1.1.2**
+- Lyrics are no longer cut off at the left edge.
 
 **From 1.1.1**
 - The bounce is calmer, and "oh-oh-oh" lights up one part at a time.

@@ -61,11 +61,11 @@ private struct SungList: View {
                         PartView(part: p, state: state, away: timed && !browsing && state != .now ? min(4, abs(p.order - here)) : 0, size: size, moving: playing && state == .now, still: playing || state != .now ? 0 : time, clock: clock)
                             .equatable()
                             .onTapGesture { if timed { browsing = false; seek(p.start) } }
-                            .id(p.id)
+                            .padding(.horizontal, SungList.room).id(p.id)      // every line is as wide as the view, so scrolling to one never goes sideways
                     }
-                }.padding(.top, 14).padding(.bottom, timed ? 260 : 40).padding(.horizontal, SungList.room)
+                }.padding(.top, 14).padding(.bottom, timed ? 260 : 40)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .mask { VStack(spacing: 0) { fade(.bottom).frame(height: 24); Color.black; fade(.top).frame(height: 70) } }
             .padding(.horizontal, -SungList.room)       // after the mask, or the mask cuts the extra room off again
             .modifier(ByHand { browsing = true; touched += 1 })
@@ -87,7 +87,7 @@ private struct SungList: View {
         return n == now || together ? .now : n < now ? .past : .next
     }
     static let room: CGFloat = 18                   // space at the sides for the glow and the blur, which would be cut off otherwise
-    private let spot = UnitPoint(x: 0, y: 0.22)
+    private let spot = UnitPoint(x: 0.5, y: 0.22)
     private func follow(_ scroll: ScrollViewProxy, _ n: Int?) {
         guard timed, let id = n.map({ parts[$0].id }) ?? parts.first?.id else { return }
         withAnimation(.spring(response: 0.6, dampingFraction: 0.88)) { scroll.scrollTo(id, anchor: spot) }
