@@ -30,7 +30,10 @@ enum SiriTrouble: Error, CustomLocalizedStringResourceConvertible {
 struct MusicPick: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Music"
     static let defaultQuery = MusicPickQuery()
-    let id: String, name: String, detail: String
+    // One per line: the tool that tells Siri about this can't read more
+    let id: String
+    let name: String
+    let detail: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", subtitle: "\(detail)") }
 
     init(_ f: Found) { id = f.key; name = f.name; detail = f.detail }
