@@ -117,7 +117,7 @@ final class Finder {
         cut(#"^ (hey siri )?(can you |could you |please |i want to (hear|listen to) )*(play|put on|start|shuffle|listen to|find)( me)? "#)
         cut(#" (please|(in|on|with|using|from) (the |my )?simple( music)? player( app)?|on my (iphone|phone))( please)? $"#)
         let q = t.split(separator: " ").map(String.init), plays = History.shared.plays
-        if q.isEmpty || has(#"^ (some |any |my )?(music|songs?|tunes?|something|anything|whatever|stuff)( i like| good| nice)? $"#) { return [Hit(found: .anything, score: 1)] }
+        if q.isEmpty || has(#"^ (some |any |my )?(music|songs?|tunes?|something|anything|whatever|stuff)( good| nice)? $"#) || has(#"^ (something|anything|whatever|stuff) i like $"#) { return [Hit(found: .anything, score: 1)] }
 
         // Lists that make themselves
         if has(#"^ (my |the )?(dolby )?atmos( songs| music| playlist)? $"#) || has(#"^ (my |some )?(songs|music) in (dolby )?atmos $"#) { return [Hit(found: .smart(.atmos), score: 1)] }
@@ -222,7 +222,7 @@ extension Player {
         case .now:
             if shuffled || f == .anything { shuffle = true }
             // After a single song the music goes on, like when you tap one in the list
-            if case .song(let s) = f { start(s, from: everySong) } else { start(shuffle ? songs.randomElement()! : first, from: songs) }
+            if case .song(let s) = f { let all = everySong, i = all.firstIndex(of: s) ?? 0; start(s, from: Array(all[i...] + all[..<i])) } else { start(shuffle ? songs.randomElement()! : first, from: songs) }
         }
         return true
     }

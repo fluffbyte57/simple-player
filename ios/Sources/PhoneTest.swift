@@ -16,6 +16,7 @@ final class Pace: NSObject {
 enum PhoneTest {
     static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide"), photo = Notification.Name("test.photo"), look = Notification.Name("test.look"), page = Notification.Name("test.page")
     nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
+    static var stories = 0                          // how many Replay stories are open
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
     // Asks the build machine for a screenshot and waits until it has been taken
     static func shot(_ name: String) async {
@@ -303,12 +304,14 @@ enum PhoneTest {
         let seen = History.shared.all.last; check(abs((seen?.lat ?? 0) - 40.728) < 0.002, "places: the song remembers where it was heard: \(seen?.lat ?? 0), \(seen?.lon ?? 0)")
         History.shared.finish(); let again = History(); check(again.listens.last?.lat == seen?.lat && seen?.lat != nil, "places are in the history file")
         post.post(name: show, object: "x"); History.shared.forgetPlaces(); check(!History.shared.listens.contains { $0.lat != nil } && !History().listens.contains { $0.lat != nil } && History().listens.count == History.shared.listens.count, "places can be forgotten, the listens stay"); Places.shared.on = false
+        let quick = Story(year: 2026, stats: Stats(made, Stats.range(.year, made[0].start)), sample: true)
+        post.post(name: tab, object: 2); await wait(1); post.post(name: story, object: quick); await wait(2.5); let before = stories; post.post(name: story, object: nil); await wait(1.5); check(before == 1 && stories == 0, "the story opens before visiting Places")
         Places.shared.learn(spots); post.post(name: tab, object: 2); await wait(1); await shot("c-replay"); post.post(name: page, object: made); await wait(5); await shot("c-places"); post.post(name: page, object: nil)
         let out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let year = Story(year: 2026, stats: Stats(made, Stats.range(.year, made[0].start)), sample: true, spots: wide); check(year.slides.contains(.places), "Replay has the map"); Places.shared.learn(wide)
         let map = await MapArt.make(wide); say("map picture: \(map.picture != nil)"); check(map.dots.count == wide.count && map.dots.allSatisfy { $0.at.x > 0 && $0.at.x < 1 && $0.at.y > 0 && $0.at.y < 1 }, "all dots are on the map")
         try? ReplayCard.picture(year, .places, [:], map)?.pngData()?.write(to: out.appendingPathComponent("replay-map.png"))
-        await wait(1); post.post(name: story, object: year); await wait(8); post.post(name: slide, object: year.slides.firstIndex(of: .places) ?? 0); await wait(3); await shot("c-story"); post.post(name: story, object: nil); await wait(1.5)
+        await wait(1); post.post(name: story, object: year); await wait(8); check(stories == 1, "the story opens after visiting Places"); post.post(name: slide, object: year.slides.firstIndex(of: .places) ?? 0); await wait(3); await shot("c-story"); post.post(name: story, object: nil); await wait(1.5)
 
         // Photo cards
         guard let lyrics = Lyrics.forSong(paper.url), let raw = UIImage(contentsOfFile: Playlist.music.appendingPathComponent("test-photo.jpg").path) else { check(false, "photo: no test picture"); return }

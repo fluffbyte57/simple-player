@@ -256,6 +256,9 @@ struct ReplayStory: View {
         }
         .onDisappear { music.stop(); UIApplication.shared.isIdleTimerDisabled = false; if resume { player.av.play() } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        #if DEBUG
+        .onAppear { PhoneTest.stories += 1; PhoneTest.say("story opens") }.onDisappear { PhoneTest.stories -= 1; PhoneTest.say("story closes") }
+        #endif
         .sheet(item: $sharing) { ShareSheet(items: $0.pictures) }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.slide)) { n in if let i = n.object as? Int { at = min(i, slides.count - 1); passed = 0; music.play(story.track(slides[at])) } }
