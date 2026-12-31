@@ -33,3 +33,4 @@ obj/
 .build/
 build/
 .DS_Store
+ios/model/

@@ -1,6 +1,12 @@
-**A cat and a record player.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
+**Karaoke and lyric cards.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.5.0**
+**New in 1.6.0**
+- **Karaoke:** open the lyrics and tap the microphone. The app takes the voice out while the song plays, and a slider brings back as much of it as you like. It all happens on your iPhone, without internet.
+- **Two ways to do it,** under **... > Karaoke**: *Best quality* (a model made for music) or *Apple* (the voice isolation that's part of iOS, which leaves more of the singing in).
+- Karaoke needs more than 20% battery or a charger, and it's off in Low Power Mode or when the iPhone gets hot. Dolby Atmos songs play in stereo while it's on.
+- **Lyric cards:** hold a lyric line, pick up to five lines and a look, and share the picture. The cat can come along.
+
+**From 1.5.0**
 - **There's a cat.** It wears orange headphones, rides along the progress bar and dances to the drums of the song. It naps when you pause. Tap it if you want its opinion.
 - **Turn the cover into a record:** tap it. It spins with the song, and you can drag it to scratch. Yes, you hear it.
 - **Sleep timer:** under **...**, and the cat puts its nightcap on. The music gets quieter at the end, then stops.
@@ -41,4 +47,4 @@ With a free Apple ID the app stops opening after 7 days. Install it again the sa
 - From Windows: open the **Apple Devices** app (or iTunes), pick your iPhone, open **Files**, and drag songs into **Simple Player**. Bring the `.lrc` files along for lyrics.
 - On the iPhone: tap **+** in the app and pick songs or folders from Files.
 
-No music is included. Contains [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu); this app may be shared for free but not sold.
+No music is included. The karaoke model is [UVR-MDX-NET Inst HQ 3](https://huggingface.co/gyoom/UVR-MDX-CoreML) by Kimberley Jensen and Anjok07, under the MIT licence. Contains [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu); this app may be shared for free but not sold.

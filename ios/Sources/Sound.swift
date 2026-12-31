@@ -1,13 +1,13 @@
 import AVFoundation
 
-// A song's sound as plain numbers, in mono. Nil when iOS can't unpack the file this way.
+// A song's sound as plain numbers, in mono or with left and right taking turns. Nil when iOS can't unpack the file this way.
 enum Samples {
-    static func read(_ url: URL, from: Double = 0, length: Double? = nil, rate: Double) async -> [Float]? {
+    static func read(_ url: URL, from: Double = 0, length: Double? = nil, rate: Double, channels: Int = 1) async -> [Float]? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let reader = try? AVAssetReader(asset: asset) else { return nil }
         if let length { reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48000), duration: CMTime(seconds: length, preferredTimescale: 48000)) }
         let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels,
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
         guard reader.canAdd(output) else { return nil }
         reader.add(output)

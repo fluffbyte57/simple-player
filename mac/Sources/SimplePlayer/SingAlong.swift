@@ -4,10 +4,11 @@ import SwiftUI
 struct SingAlong: View {
     @EnvironmentObject var player: Player
     var size: CGFloat = 30
+    var held: ((Int) -> Void)?                      // a line was pressed for a while
     var body: some View {
         let t = player.av.currentTime().seconds
         // Only redrawn when something in it changed, not with every tick of the player
-        SungList(lines: player.lyrics ?? [], time: t.isFinite ? t : 0, playing: player.playing, size: size, clock: { [av = player.av] in av.currentTime().seconds }, seek: { player.seek($0) })
+        SungList(lines: player.lyrics ?? [], time: t.isFinite ? t : 0, playing: player.playing, size: size, clock: { [av = player.av] in av.currentTime().seconds }, seek: { player.seek($0) }, held: held)
             .id(player.current?.id ?? "")
     }
 }
@@ -40,12 +41,13 @@ private struct SungList: View {
     let size: CGFloat
     let clock: () -> Double
     let seek: (Double) -> Void
+    let held: ((Int) -> Void)?
     @State private var browsing = false             // scrolled by hand, so don't jump away
     @State private var touched = 0
 
-    init(lines: [LyricLine], time: Double, playing: Bool, size: CGFloat, clock: @escaping () -> Double, seek: @escaping (Double) -> Void) {
+    init(lines: [LyricLine], time: Double, playing: Bool, size: CGFloat, clock: @escaping () -> Double, seek: @escaping (Double) -> Void, held: ((Int) -> Void)?) {
         parts = Part.of(lines); timed = lines.contains { $0.time != nil }
-        self.time = time; self.playing = playing; self.size = size; self.clock = clock; self.seek = seek
+        self.time = time; self.playing = playing; self.size = size; self.clock = clock; self.seek = seek; self.held = held
     }
 
     // A line moves into place just before it starts
@@ -61,6 +63,7 @@ private struct SungList: View {
                         PartView(part: p, state: state, away: timed && !browsing && state != .now ? min(4, abs(p.order - here)) : 0, size: size, moving: playing && state == .now, still: playing || state != .now ? 0 : time, clock: clock)
                             .equatable()
                             .onTapGesture { if timed { browsing = false; seek(p.start) } }
+                            .onLongPressGesture(minimumDuration: 0.4) { if let l = p.line { held?(l.id) } }
                             .padding(.horizontal, SungList.room).id(p.id)      // every line is as wide as the view, so scrolling to one never goes sideways
                     }
                 }.padding(.top, 14).padding(.bottom, timed ? 260 : 40)

@@ -162,6 +162,7 @@ enum PhoneTest {
             let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
             p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover")
             await extras(p, songs, check)
+            await sing(p, songs, check)
             NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
         }
 
@@ -186,6 +187,52 @@ enum PhoneTest {
         await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) }; NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
         for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
         NotificationCenter.default.post(name: tab, object: 0)
+    }
+
+    // Lyric cards and karaoke
+    static func sing(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        guard let paper = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }), let lyrics = Lyrics.forSong(paper.url) else { return }
+        let art = await Library.cover(paper.url), out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        var good = 0
+        for (i, look) in LyricCard.Look.allCases.enumerated() {
+            let c = LyricCard(lines: lyrics[i * 2..<min(6, i * 2 + 1 + i)].map(\.text), title: paper.title, artist: paper.artist, cover: art, palette: Palette.of(paper.id, art), look: look, cat: true)
+            if let u = c.picture(), Int(u.size.width * u.scale) == 1080, Int((u.size.height * u.scale).rounded()) == 1350 { good += 1; try? u.pngData()?.write(to: out.appendingPathComponent("lyrics-\(look.rawValue).png")) }
+        }
+        check(good == 3, "\(good) lyric cards made")
+
+        check(Karaoke.blocked(low: true, battery: 1, plugged: true, heat: .nominal) != nil && Karaoke.blocked(low: false, battery: 0.2, plugged: false, heat: .nominal) != nil && Karaoke.blocked(low: false, battery: 0.9, plugged: true, heat: .serious) != nil, "no karaoke with a low battery, in Low Power Mode or when it's hot")
+        check(Karaoke.blocked(low: false, battery: 0.21, plugged: false, heat: .nominal) == nil && Karaoke.blocked(low: false, battery: 0.05, plugged: true, heat: .fair) == nil && Karaoke.blocked(low: false, battery: -1, plugged: false, heat: .nominal) == nil, "karaoke with enough battery or a charger")
+
+        // The mixer: a finished piece replaces the song, the voice slider brings it back, an unfinished piece leaves it alone
+        let b = Backing(); b.start(length: 4, step: 44100); b.format = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+        let flat = [Float](repeating: 0.5, count: 44100); b.fill(0, flat[...], flat[...])
+        func through(_ at: Double) -> Float {
+            let list = AudioBufferList.allocate(maximumBuffers: 2); var data = [[Float](repeating: 0.2, count: 9600), [Float](repeating: 0.2, count: 9600)]
+            return data[0].withUnsafeMutableBytes { l in data[1].withUnsafeMutableBytes { r in
+                list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 38400, mData: l.baseAddress); list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 38400, mData: r.baseAddress)
+                b.mix(list.unsafeMutablePointer, 9600, at: at); defer { free(list.unsafeMutablePointer) }
+                return r.load(fromByteOffset: 9599 * 4, as: Float.self)
+            } }
+        }
+        b.voice = 0; let gone = through(0.2); b.voice = 1; let back = through(0.5); b.voice = 0; let notYet = through(2)
+        check(abs(gone - 0.5) < 0.01 && abs(back - 0.2) < 0.01 && abs(notYet - 0.2) < 0.01, "karaoke mixer: \(gone), \(back), \(notYet)")
+
+        // For real: does the sound go through it, with both makers and with surround sound?
+        p.volume = 0; let k = Karaoke.shared
+        for (maker, song) in [(Karaoke.Maker.model, paper), (.model, songs.first { $0.url.lastPathComponent.hasPrefix("06") } ?? paper), (.apple, paper)] {
+            k.maker = maker; p.repeats = .one; p.start(song, from: songs); await wait(0.8); k.start(p)
+            let calls = k.backing.calls, began = Date()
+            while k.on && !k.ready && Date().timeIntervalSince(began) < 40 { await wait(0.2) }
+            let took = Date().timeIntervalSince(began); await wait(1)
+            let what = "\(maker.rawValue) with \(song.url.lastPathComponent): \(k.ready ? "voice out" : "not") after \(String(format: "%.1f", took)) s, tapped \(k.backing.calls - calls) times, \(k.backing.format.mChannelsPerFrame) channels\(p.notice.map { ", said: \($0)" } ?? "")"
+            // The simulated iPhone may not have Apple's voice isolation
+            if maker == .apple && !k.ready { say("karaoke \(what)") } else { check(k.ready && k.backing.calls > calls + 5, "karaoke \(what)") }
+            if maker == .model && song == paper { NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1); await shot("a-karaoke") }
+            k.stop(); p.notice = nil; await wait(0.4)
+            check(p.av.currentItem?.audioMix == nil && p.playing, "karaoke off, music goes on")
+        }
+        k.maker = .model; p.start(paper, from: songs); await wait(1)
+        NotificationCenter.default.post(name: show, object: "card"); await wait(1.5); await shot("a-card"); NotificationCenter.default.post(name: show, object: "no card"); await wait(1); p.repeats = .off
     }
 
     // The cat, the record and the sleep timer

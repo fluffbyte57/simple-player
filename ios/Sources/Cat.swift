@@ -7,6 +7,7 @@ struct Cat: View {
     @EnvironmentObject var player: Player
     @ObservedObject private var needle = Needle.shared
     @ObservedObject private var bed = Bedtime.shared
+    @ObservedObject private var karaoke = Karaoke.shared
     @Environment(\.accessibilityReduceMotion) private var calm
     @State private var beats: [Float] = []
     @State private var says: String?
@@ -21,7 +22,7 @@ struct Cat: View {
             let x = max(Cat.size.width / 2, min(w - Cat.size.width / 2, 14 + (w - 28) * part))
             TimelineView(.animation(minimumInterval: 1 / 30, paused: calm)) { now in
                 let t = now.date.timeIntervalSinceReferenceDate, up = now.date.timeIntervalSince(jumped)
-                Canvas { c, _ in Cat.draw(c, mood, t, beat, asleep: bed.on) }
+                Canvas { c, _ in Cat.draw(c, mood, t, beat, asleep: bed.on, sings: karaoke.on) }
                     .offset(y: up < 0.45 && !calm ? -22 * sin(up / 0.45 * .pi) : 0)
             }
             .frame(width: Cat.size.width, height: Cat.size.height).contentShape(Rectangle())
@@ -70,6 +71,7 @@ struct Cat: View {
         guard let s = player.current else { return "Meow." }
         if mood == .nap { return ["Five more minutes.", "Wake me when there's music.", "I'm not asleep. I'm buffering.", "Zzz... turn it up... zzz"].randomElement()! }
         if mood == .sleepy { return ["Shhh. We're winding down.", "Goodnight. I'll get the lights.", "I'm in bed. This is my bed."].randomElement()! }
+        if karaoke.on { return ["Meow meow, meow meow meow. Did I get the lyrics right?", "The stage is mine.", "You sing. I'll do the high notes.", "Please hold your applause until the end."].randomElement()! }
         let path = Playlist.short(s.id), plays = History.shared.all.filter { $0.path == path && $0.counts }.count, hour = Calendar.current.component(.hour, from: Date())
         var lines = ["I do all the mixing here.", "Yes, the headphones are real.", "Tap the cover. Trust me.", "I'd like to speak to the bassist.", "My tail is slightly off beat. It's called jazz.", "\(s.artist)? We met at a party once."]
         lines.append(plays == 0 ? "Ooh, a new one. I like it already." : plays < 5 ? "I remember this one." : plays < 20 ? "That's play number \(plays). No judgement." : "\(plays) plays. We live in this song now.")
@@ -80,7 +82,7 @@ struct Cat: View {
 
     // MARK: Drawing
 
-    static func draw(_ c: GraphicsContext, _ mood: Mood, _ t: Double, _ beat: Double, asleep: Bool) {
+    static func draw(_ c: GraphicsContext, _ mood: Mood, _ t: Double, _ beat: Double, asleep: Bool, sings: Bool = false) {
         let cream = Color(0xF6EFE6), shade = Color(0xE3D5C5), patch = Color(0xE9A876), pink = Color(0xF0A3A0), ink = Color(0x2B2320), orange = Color(0xF47B45), shine = Color(0xFFB48C)
         let nap = mood == .nap, breath = sin(t * 1.6), ground = 56.0
         func oval(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Path { Path(ellipseIn: CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h)) }
@@ -127,6 +129,11 @@ struct Cat: View {
         for s in [-1.0, 1.0] {
             h.fill(Path(roundedRect: CGRect(x: s * 17.6 - 3.6, y: -5.5, width: 7.2, height: 14), cornerRadius: 3.4), with: .color(orange))
             h.fill(Path(roundedRect: CGRect(x: s * 18.6 - 1, y: -3, width: 2, height: 8), cornerRadius: 1), with: .color(shine))
+        }
+        if sings && !nap {
+            h.stroke(line { q in q.move(to: CGPoint(x: -9, y: 22)); q.addLine(to: CGPoint(x: -5.5, y: 13)) }, with: .color(Color(0x4A4F5A)), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
+            h.fill(oval(-4.6, 11, 6.4, 6.4), with: .color(Color(0xAEB4C0)))
+            if mood == .awake { h.fill(oval(0, 8.2, 3.4, 1.6 + beat * 3.6), with: .color(ink)) }
         }
         // A nightcap when it's bedtime
         if asleep {

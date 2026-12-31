@@ -10,6 +10,8 @@ struct NowPlaying: View {
     @State private var queue = false
     @AppStorage("cat") private var cat = true
     @ObservedObject private var bed = Bedtime.shared
+    @ObservedObject private var karaoke = Karaoke.shared
+    @State private var card: LyricSheet.Start?
 
     // Only what this song has; the choice itself is remembered for songs that have it
     private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
@@ -36,13 +38,15 @@ struct NowPlaying: View {
                             Text(player.problem ?? player.current?.artist ?? "").foregroundColor(player.problem == nil ? .secondary : .accent)
                         }.lineLimit(1)
                         Spacer(minLength: 0)
+                        KaraokeButton()
                     }.padding(.top, 4)
+                    KaraokeBar()
                 }
                 layout {
                     Group {
                         switch now {
                         case .cover: Record().frame(maxWidth: .infinity, maxHeight: .infinity)
-                        case .lyrics: SingAlong(size: max(26, min(40, geo.size.width * (wide ? 0.034 : 0.079))))
+                        case .lyrics: SingAlong(size: max(26, min(40, geo.size.width * (wide ? 0.034 : 0.079))), held: share)
                         case .room: RoomView(model: player.room, fancy: false).onAppear { player.roomShown = true }.onDisappear { if !fancy { player.roomShown = false } }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -52,10 +56,11 @@ struct NowPlaying: View {
         }
         .foregroundColor(.primary)
         .background(CoverGlow())
+        .sheet(item: $card) { LyricSheet($0) }
         .sheet(isPresented: $queue) { UpNext().presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
         #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else { page = Page(rawValue: p) ?? .cover } } }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else if p == "card" { share(2) } else if p == "no card" { card = nil } else { page = Page(rawValue: p) ?? .cover } } }
         #endif
     }
 
@@ -88,15 +93,24 @@ struct NowPlaying: View {
                     Picker("Between songs", selection: $player.fade) {
                         Text("No transition").tag(0.0); Text("Fade out, 3 seconds").tag(3.0); Text("Fade out, 6 seconds").tag(6.0); Text("Fade out, 10 seconds").tag(10.0)
                     }
+                    if player.lyrics != nil { Button { share(max(0, player.lyricIndex)) } label: { Label("Lyric card", systemImage: "quote.bubble") } }
+                    Menu {
+                        Button(karaoke.on ? "Turn off" : "Turn on") { karaoke.toggle(player) }
+                        Picker("Voice taken out by", selection: $karaoke.maker) { ForEach(Karaoke.Maker.allCases, id: \.self) { Text($0.rawValue) } }
+                    } label: { Label("Karaoke", systemImage: "music.mic") }
                     BedtimeMenu()
                     Toggle(isOn: $cat) { Label("Cat", systemImage: "pawprint") }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 || bed.on ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
-                    .buttonStyle(.plain).glass(Circle()).accessibilityLabel("Transitions, sleep timer and cat")
+                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 || bed.on || karaoke.on ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
+                    .buttonStyle(.plain).glass(Circle()).accessibilityLabel("More")
                 pill("Up Next", "list.bullet", .primary) { queue = true }
             }.glassGroup()
         }
     }
 
+    private func share(_ line: Int) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if let s = player.current, let l = player.lyrics { card = .init(song: s, cover: player.cover, lyrics: l, line: line) }
+    }
     private func chip(_ text: String, _ good: Bool) -> some View {
         Text(text).font(.caption).foregroundColor(good ? .accent : .secondary).padding(.horizontal, 7).padding(.vertical, 2).overlay(RoundedRectangle(cornerRadius: 4).stroke(good ? Color.accent : Color.secondary.opacity(0.5)))
     }
