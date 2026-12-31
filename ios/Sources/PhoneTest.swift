@@ -37,6 +37,7 @@ enum PhoneTest {
             for s in songs { say("song  \(s.url.lastPathComponent): \(s.title) | \(s.artist) | \(s.fullQualityText) | \(s.losslessText) | atmos \(s.atmosText) | \(s.timeText)") }
             check(songs.count >= 9, "found \(songs.count) songs")
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("queue") { await upNext(p, Array(songs.prefix(5)), check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             await pieces(p, songs, check)
             for name in ["06 surround.m4a", "07 raw.ec3"] {
@@ -75,8 +76,7 @@ enum PhoneTest {
             NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
             NotificationCenter.default.post(name: show, object: "Cover"); await shot("2-player")
             NotificationCenter.default.post(name: show, object: "Lyrics"); await shot("3-lyrics")
-            NotificationCenter.default.post(name: show, object: "queue"); await wait(1.5); let calm = UpNext.drawn; await wait(3); check(p.playing && UpNext.drawn - calm <= 1, "queue: the list stays still while music plays, drawn \(UpNext.drawn - calm) times in 3 seconds")
-            if let q = p.upNext.first { let n = UpNext.drawn; p.removeQueued([q.id]); await wait(1); check(UpNext.drawn > n && UpNext.drawn < n + 6 && !p.upNext.contains { $0.id == q.id }, "queue: the list follows when a song is removed") }; await shot("4-queue"); NotificationCenter.default.post(name: show, object: "queue"); await wait(1)
+            NotificationCenter.default.post(name: show, object: "queue"); await wait(0.5); await shot("4-queue"); NotificationCenter.default.post(name: show, object: "queue"); await wait(1)
             p.pretendAtmos()
             p.room.now = { sounds() }
             p.room.spectrum = { (0..<48).map { i in 0.45 + 0.35 * sin(Double(i) * 0.4 + Date().timeIntervalSinceReferenceDate * 3) } }
@@ -104,10 +104,7 @@ enum PhoneTest {
         p.step(1); check(p.current == few[3] && p.place == 2, "the queued song plays next")
         p.shuffle = true; check(p.upNext.first?.song == few[4] && p.queue.last?.song == few[0] && p.queue.count == 7, "queued songs stay put when shuffling: \(titles())"); p.shuffle = false
         p.moveUpNext(IndexSet(integer: 0), 2); let count = p.queue.count; p.removeUpNext(IndexSet(integer: 0)); check(p.queue.count == count - 1, "reorder and remove")
-        // Removing goes by the song itself, also when the next song has started in the meantime
-        p.start(few[0], from: few); let doomed = p.upNext[1]; p.step(1); p.removeQueued([doomed.id]); check(!p.queue.contains { $0.id == doomed.id } && p.current == few[1] && p.place == 1 && p.queue.count == few.count - 1, "queue: the right song is removed after a song change")
-        p.shuffle = true; check(!p.queue.contains { $0.song == doomed.song }, "queue: a removed song stays away when shuffling"); p.shuffle = false
-        p.removeQueued([p.queue[p.place].id]); check(p.queue.count == few.count - 1, "queue: the song that's playing can't be removed"); let ids = p.upNext.map(\.id); p.reorderUpNext(ids.reversed()); check(p.upNext.map(\.id) == ids.reversed(), "queue: reorder")
+        await upNext(p, few, check)
         p.av.pause()
 
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
@@ -256,6 +253,20 @@ enum PhoneTest {
         p.start(a, from: songs); await wait(1); m.like(a, true); NotificationCenter.default.post(name: show, object: "Cover"); await wait(1.2); await shot("a-heart")
         NotificationCenter.default.post(name: show, object: "artist"); await wait(1.5); await shot("a-artist"); NotificationCenter.default.post(name: show, object: "no artist"); await wait(1)
         for s in [songs[1], songs[2], a] { m.like(s, false) }; for s in had.reversed() { m.like(s, true) }
+    }
+
+    // Taking songs out of Up Next: the right one goes, and the list doesn't move under the finger
+    static func upNext(_ p: Player, _ few: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        // Removing goes by the song itself, also when the next song has started in the meantime
+        p.start(few[0], from: few); let doomed = p.upNext[1]; p.step(1); p.removeQueued([doomed.id]); check(!p.queue.contains { $0.id == doomed.id } && p.current == few[1] && p.place == 1 && p.queue.count == few.count - 1, "queue: the right song is removed after a song change")
+        p.shuffle = true; check(!p.queue.contains { $0.song == doomed.song }, "queue: a removed song stays away when shuffling"); p.shuffle = false
+        p.removeQueued([p.queue[p.place].id]); check(p.queue.count == few.count - 1, "queue: the song that's playing can't be removed"); let ids = p.upNext.map(\.id); p.reorderUpNext(ids.reversed()); check(p.upNext.map(\.id) == ids.reversed(), "queue: reorder")
+    }
+    static func upNextList(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        p.volume = 0; p.shuffle = false; p.repeats = .one; p.start(songs.first { $0.url.lastPathComponent.hasPrefix("11") }!, from: songs.filter { !$0.unreadable })
+        NotificationCenter.default.post(name: openPlayer, object: nil); await wait(2); NotificationCenter.default.post(name: show, object: "queue"); await wait(1.5); let calm = UpNext.drawn; await wait(3); check(p.playing && UpNext.drawn - calm <= 1, "queue: the list stays still while music plays, drawn \(UpNext.drawn - calm) times in 3 seconds")
+            if let q = p.upNext.first { let n = UpNext.drawn; p.removeQueued([q.id]); await wait(1); check(UpNext.drawn > n && UpNext.drawn < n + 6 && !p.upNext.contains { $0.id == q.id }, "queue: the list follows when a song is removed") }
+        await shot("4-queue"); NotificationCenter.default.post(name: show, object: "queue"); await wait(1); p.repeats = .off
     }
 
     // Siri, places and photo cards
