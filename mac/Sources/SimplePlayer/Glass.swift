@@ -1,13 +1,13 @@
 import SwiftUI
 
-// Liquid Glass on iOS 26, and a plain frosted look on older versions.
+// Liquid Glass on iOS 26 and macOS 26, and a plain frosted look on older versions.
 extension View {
     @ViewBuilder func glass(_ shape: some Shape = Capsule(), tint: Color? = nil) -> some View {
-        if #available(iOS 26.0, *) { glassEffect(.regular.tint(tint).interactive(), in: shape) } else { background(.ultraThinMaterial, in: shape) }
+        if #available(iOS 26.0, macOS 26.0, *) { glassEffect(.regular.tint(tint).interactive(), in: shape) } else { background(.ultraThinMaterial, in: shape) }
     }
     // Neighbouring glass is drawn together, which is quicker and lets it flow into each other
     @ViewBuilder func glassGroup(_ spacing: CGFloat = 12) -> some View {
-        if #available(iOS 26.0, *) { GlassEffectContainer(spacing: spacing) { self } } else { self }
+        if #available(iOS 26.0, macOS 26.0, *) { GlassEffectContainer(spacing: spacing) { self } } else { self }
     }
 }
 
@@ -21,7 +21,7 @@ struct GlassButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) { Image(systemName: icon).font(.system(size: size, weight: .semibold)).foregroundColor(color).frame(width: room, height: room).contentShape(Circle()) }
-            .buttonStyle(.plain).glass(Circle(), tint: tint).accessibilityLabel(name)
+            .buttonStyle(.plain).glass(Circle(), tint: tint).help(name).accessibilityLabel(name)
     }
 }
 
@@ -33,8 +33,8 @@ struct CoverGlow: View {
         ZStack {
             Color(0x17191D)
             if known {
-                LinearGradient(colors: [Color(uiColor: p.main).opacity(0.75), Color(uiColor: p.deep), Color(0x17191D)], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [Color(uiColor: p.light).opacity(0.35), .clear], center: UnitPoint(x: 0.85, y: 0.72), startRadius: 0, endRadius: 330)
+                LinearGradient(colors: [Color(platform: p.main).opacity(0.75), Color(platform: p.deep), Color(0x17191D)], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [Color(platform: p.light).opacity(0.35), .clear], center: UnitPoint(x: 0.85, y: 0.72), startRadius: 0, endRadius: 330)
             }
         }.ignoresSafeArea().animation(.easeInOut(duration: 0.6), value: player.cover)
     }

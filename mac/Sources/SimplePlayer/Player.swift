@@ -155,10 +155,10 @@ final class Player: ObservableObject {
         playlists = Playlist.loadAll()
     }
     #if os(macOS)
-    private func alert(_ title: String, _ text: String) { let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal() }
+    func alert(_ title: String, _ text: String) { let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal() }
     #else
     @Published var notice: String?
-    private func alert(_ title: String, _ text: String) { notice = title + " " + text }
+    func alert(_ title: String, _ text: String) { notice = title + " " + text }
     #endif
 
     // MARK: Playback

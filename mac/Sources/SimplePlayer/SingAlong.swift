@@ -97,7 +97,7 @@ private struct ByHand: ViewModifier {
     let action: () -> Void
     init(_ action: @escaping () -> Void) { self.action = action }
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) { content.onScrollPhaseChange { _, new in if new == .interacting || new == .decelerating { action() } } } else {
+        if #available(iOS 18.0, macOS 15.0, *) { content.onScrollPhaseChange { _, new in if new == .interacting || new == .decelerating { action() } } } else {
             content.simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in action() })
         }
     }

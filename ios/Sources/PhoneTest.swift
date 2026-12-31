@@ -154,7 +154,7 @@ enum PhoneTest {
         let extra = covered.filter { !marks.pinned($0) } + [songs[0], songs[1], songs[2]]
         for s in extra { p.togglePin(s) }
         check(marks.sort(songs).pinned.count == Marks.most && p.notice != nil, "six pins at most: \(marks.sort(songs).pinned.count)"); p.notice = nil
-        await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) } NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
+        await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) }; NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
         for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
         NotificationCenter.default.post(name: tab, object: 2); await wait(1); await shot("8-replay")
         NotificationCenter.default.post(name: PhoneTest.story, object: story); await wait(2.5)

@@ -21,6 +21,7 @@ struct SimplePlayerApp: App {
                 Button("Play or Pause") { player.toggle() }
                 Button("Next") { player.step(1) }.keyboardShortcut(.rightArrow)
                 Button("Previous") { player.previous() }.keyboardShortcut(.leftArrow)
+                Picker("Between songs", selection: $player.fade) { FadeChoices() }
                 Divider()
                 Button("Fancy Atmos") { player.setFancy(!player.fancy) }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!player.canRoom && !player.fancy)
                 Button("Rescan Music") { Task { await player.scan() } }.keyboardShortcut("r")

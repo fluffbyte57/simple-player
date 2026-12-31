@@ -38,7 +38,7 @@ plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.gi
 
 SHARED=../mac/Sources/SimplePlayer
 xcrun -sdk "$SDK" swiftc -target "$TARGET" -swift-version 5 -parse-as-library -module-name SimplePlayer "${FLAGS[@]}" \
-  Sources/*.swift "$SHARED"/{Platform,Song,Library,Helper,Lyrics,Playlists,Player,HeadModel,IconShapes,RoomView}.swift \
+  Sources/*.swift "$SHARED"/{Platform,Song,Library,Helper,Lyrics,SingAlong,Covers,Marks,Glass,Playlists,Player,HeadModel,IconShapes,RoomView}.swift \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks -o "$APP/SimplePlayer"
 # The icon, as an asset catalog like any App Store app has
 ICONS=build/Assets.xcassets/AppIcon.appiconset; mkdir -p "$ICONS"; swift icon.swift "$ICONS/icon.png"
