@@ -4,7 +4,7 @@ import MediaPlayer
 import SwiftUI
 
 struct QueueItem: Identifiable {
-    enum Kind { case list, next, last }                     // from the list, or added with Play Next or Play Last
+    enum Kind: Int { case list, next, last }                // from the list, or added with Play Next or Play Last
     let id = UUID()
     let song: Song
     var kind = Kind.list
@@ -39,14 +39,16 @@ final class Player: ObservableObject {
     let av = AVPlayer()
     let room = RoomModel()
     private(set) var feed: SceneFeed?
-    @Published private(set) var queue: [QueueItem] = []     // everything in play order, with songs queued by hand mixed in
-    @Published private(set) var place = 0                   // where in it we are
+    @Published private(set) var queue: [QueueItem] = [] { didSet { keepSoon() } }     // everything in play order, with songs queued by hand mixed in
+    @Published private(set) var place = 0 { didSet { keepSoon() } }     // where in it we are
     private var source: [Song] = []                         // the list playback started from
     var heard: ((Song, Double) -> Void)?                    // a bit more of a song was really listened to (seconds)
     var turned: (() -> Void)?                               // a song ended, was skipped or started over
     var roomChanged: (() -> Void)?                          // a 3D room appeared or went away
     var extraInfo: ((Song) -> [String: Any])?               // more for the lock screen
     private var lastTick = 0.0
+    private var resumeAt: Double?                           // where to go once the song is ready
+    private var keeping: Task<Void, Never>?, keptSecond = -1
     private var movedOnItsOwn = false, skipped = 0
     private var watching = Set<AnyCancellable>(), itemWatch: AnyCancellable?, endWatch: AnyCancellable?
 
@@ -74,7 +76,7 @@ final class Player: ObservableObject {
         av.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] s in
             guard let self else { return }
             self.playing = s != .paused
-            if s == .playing { self.skipped = 0 }
+            if s == .playing { self.skipped = 0 } else if s == .paused { self.keepPosition() }
             self.tellMac()
         }.store(in: &watching)
         av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
@@ -231,11 +233,11 @@ final class Player: ObservableObject {
         if av.currentItem == nil { movedOnItsOwn = false; load(c) } else if playing { av.pause() } else { av.play() }
     }
 
-    private func load(_ song: Song) {
+    private func load(_ song: Song, at start: Double? = nil, play: Bool = true) {
         turned?()
         lastTick = 0
         current = song
-        problem = nil; position = 0; length = song.duration; lyricIndex = -1
+        problem = nil; position = start ?? 0; resumeAt = start; length = song.duration; lyricIndex = -1
         fading = 1; fadeNow(0); setLoudness()
         lyrics = Lyrics.forSong(song.url)
         feed?.stop()
@@ -246,14 +248,17 @@ final class Player: ObservableObject {
         item.allowedAudioSpatializationFormats = .multichannel      // Atmos and surround in 3D; normal stereo stays untouched
         itemWatch = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] s in
             guard let self, let item, item === self.av.currentItem else { return }
-            if s == .failed { self.failed(item.error) } else if s == .readyToPlay, item.duration.isNumeric { self.length = item.duration.seconds }
+            if s == .failed { self.failed(item.error) } else if s == .readyToPlay {
+                if item.duration.isNumeric { self.length = item.duration.seconds }
+                if let t = self.resumeAt { self.resumeAt = nil; self.seek(t) }
+            }
         }
         endWatch = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item).receive(on: DispatchQueue.main).sink { [weak self, weak item] _ in
             guard let self, item === self.av.currentItem else { return }
             if self.repeats == .one { self.turned?(); self.seek(0); self.av.play() } else { self.step(1, byHand: false) }
         }
         av.replaceCurrentItem(with: item)
-        av.play()
+        if play { av.play() }
         Task {
             let picture = await Library.cover(song.url)
             if current == song { cover = picture; room.cover = picture; tellMac() }
@@ -282,20 +287,75 @@ final class Player: ObservableObject {
 
     func seek(_ seconds: Double) {
         position = seconds
+        // A song that is still being opened can't jump yet
+        if let i = av.currentItem, i.status == .unknown { resumeAt = seconds; return }
         feed?.seek(seconds)
         av.seek(to: CMTime(seconds: seconds, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero) { _ in Task { @MainActor in self.tellMac() } }
     }
 
     private func tick(_ t: Double) {
+        guard resumeAt == nil else { return }
         // Only time that really played counts, not jumps
         let passed = t - lastTick
         lastTick = t
         if playing, passed > 0, passed < 0.7, let c = current { heard?(c, passed) }
         if !dragging { position = t }
+        if t.isFinite, Int(t) != keptSecond { keptSecond = Int(t); keepPosition() }
         guard let lines = lyrics, lines[0].time != nil else { return }
         let i = lines.lastIndex { $0.time! <= t } ?? -1
         if i != lyricIndex { lyricIndex = i }
     }
+
+    // MARK: Picking up where you left off (iPhone)
+
+    #if os(iOS)
+    private struct Session: Codable { var songs: [String], kinds: [Int], place: Int, source: [String] }
+    private static let session: URL = {
+        let f = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+        return f.appendingPathComponent("queue.json")
+    }()
+
+    // The queue is written shortly after it changes; the second, once every second.
+    private func keepSoon() {
+        keeping?.cancel()
+        keeping = Task { [weak self] in try? await Task.sleep(nanoseconds: 300_000_000); if !Task.isCancelled { self?.keepQueue() } }
+    }
+    private func keepQueue() {
+        guard current != nil, !queue.isEmpty else { return }
+        let s = Session(songs: queue.map { Playlist.short($0.song.id) }, kinds: queue.map(\.kind.rawValue), place: place, source: source.map { Playlist.short($0.id) })
+        try? JSONEncoder().encode(s).write(to: Player.session, options: .atomic)
+    }
+    private func keepPosition() {
+        guard let c = current, resumeAt == nil else { return }
+        let t = av.currentTime().seconds
+        if t.isFinite { UserDefaults.standard.set(["song": Playlist.short(c.id), "at": t] as [String: Any], forKey: "position") }
+    }
+    func keepNow() { keeping?.cancel(); keepQueue(); keepPosition() }
+
+    // Puts back the queue and the song, paused at the second it was left. `sure` means the whole library has been read.
+    func restore(sure: Bool) {
+        guard current == nil, let data = try? Data(contentsOf: Player.session), let s = try? JSONDecoder().decode(Session.self, from: data), s.songs.indices.contains(s.place), s.kinds.count == s.songs.count else { return }
+        func song(_ path: String) -> Song? { library[Playlist.music.path + "/" + path] }
+        let left = UserDefaults.standard.dictionary(forKey: "position"), last = left?["song"] as? String
+        // The app may have been closed right after a song change, before the queue was written
+        let at = last == nil || s.songs[s.place] == last ? s.place : s.songs[s.place...].firstIndex(of: last!) ?? s.place
+        guard sure || s.songs.allSatisfy({ song($0) != nil }) else { return }
+        // Songs that were deleted in the meantime are left out
+        guard let now = s.songs.indices[at...].first(where: { song(s.songs[$0]) != nil }), let c = song(s.songs[now]) else { return }
+        let items = s.songs.indices.compactMap { i in song(s.songs[i]).map { QueueItem(song: $0, kind: QueueItem.Kind(rawValue: s.kinds[i]) ?? .list) } }
+        source = s.source.compactMap(song)
+        current = c
+        queue = items; place = s.songs[..<now].filter { song($0) != nil }.count
+        movedOnItsOwn = false
+        var second = s.songs[now] == last ? left?["at"] as? Double ?? 0 : 0
+        if c.duration > 0, second > c.duration - 1 { second = 0 }
+        load(c, at: second, play: false)
+    }
+    #else
+    private func keepSoon() {}
+    private func keepPosition() {}
+    #endif
 
     #if DEBUG
     func pretendAtmos() { current?.atmos = true; headphones = true }     // for the self test: there's no Atmos music to test with

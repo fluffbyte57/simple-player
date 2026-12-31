@@ -1,6 +1,9 @@
 **Big pins and sing-along lyrics.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.4.1**
+**New in 1.4.2**
+- The app picks up where you left off. Close it and open it again, and your queue, the song and the second it was at are still there. Press play to carry on.
+
+**From 1.4.1**
 - Lyrics are no longer cut off at the left edge while they're sung.
 - The bounce is calmer, and "oh-oh-oh" lights up one part at a time.
 - Words later in a line used to light up too late. That's closer now.

@@ -29,6 +29,9 @@ extension Player {
             guard let why = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt, why == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
             MainActor.assumeIsolated { self?.av.pause() }
         }
+        for moment in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            center.addObserver(forName: moment, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.keepNow() } }
+        }
         try? FileManager.default.createDirectory(at: Playlist.folder, withIntermediateDirectories: true)
         heard = { song, seconds in History.shared.hear(song, seconds) }
         turned = { History.shared.finish() }
@@ -56,7 +59,9 @@ extension Player {
             }
             return songs
         }.value
+        restore(sure: false)
         await scan()
+        restore(sure: true)
         let now = Array(library.values)
         await Task.detached {
             let known = now.compactMap { s in Player.stamp(s.id).map { Known(path: String(s.id.dropFirst(root.count)), size: $0.0, changed: $0.1, song: s) } }

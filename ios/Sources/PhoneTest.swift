@@ -157,6 +157,15 @@ enum PhoneTest {
             p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover"); NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
         }
 
+        // Closed and opened again: a second player reads what the first one left behind
+        let some = Array(songs.filter { !$0.unreadable }.prefix(5)), long = songs.first { $0.url.lastPathComponent.hasPrefix("11") }!
+        p.start(long, from: some + [long]); p.playNext([some[2]]); p.playLast([some[0]]); await wait(1); p.seek(21.4); await wait(1.6); p.av.pause(); await wait(0.6)
+        let was = p.av.currentTime().seconds, order = p.queue.map(\.song), kinds = p.queue.map(\.kind)
+        let again = Player(); await again.refresh(); await wait(1.5)
+        check(again.current == long && again.queue.map(\.song) == order && again.queue.map(\.kind) == kinds && again.place == p.place && !again.playing, "queue comes back after closing the app: \(again.queue.count) songs, place \(again.place)")
+        check(abs(again.av.currentTime().seconds - was) < 0.3 && abs(again.position - was) < 0.3, "at the same second, paused: \(String(format: "%.2f and %.2f", was, again.av.currentTime().seconds))")
+        again.volume = 0; again.toggle(); await wait(1.2); check(again.playing && again.av.currentTime().seconds > was + 0.4, "and plays on from there"); again.av.pause(); await wait(0.3)
+
         let marks = Marks.shared, covered = songs.filter { $0.url.lastPathComponent.hasPrefix("1") }
         marks.pin(covered[2], true); marks.pin(covered[5], true)
         check(marks.sort(songs).pinned == [covered[5], covered[2]] && marks.sort(songs).rest.count == songs.count - 2 && Marks().pinned(covered[2]), "pins go on top, newest first, and are remembered")
