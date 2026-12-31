@@ -26,6 +26,7 @@ P
 }
 plist "$FW/Info.plist" decoder '<key>CFBundleIdentifier</key><string>io.github.simple-player.decoder</string><key>CFBundlePackageType</key><string>FMWK</string>'
 plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.github.simple-player.ios</string><key>CFBundleDisplayName</key><string>Simple Player</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundleLocalizations</key><array><string>en</string></array>
 <key>CFBundlePackageType</key><string>APPL</string><key>LSRequiresIPhoneOS</key><true/><key>UILaunchScreen</key><dict/>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
 <key>UIBackgroundModes</key><array><string>audio</string><string>location</string></array>
@@ -63,6 +64,8 @@ echo "$HERE/build/SimplePlayer.swiftconstvalues" > build/consts.txt; : > build/n
   --metadata-file-list build/none.txt --static-metadata-file-list build/none.txt --swift-const-vals-list build/consts.txt --compile-time-extraction --deployment-aware-processing --validate-assistant-intents --no-app-shortcuts-localization --force
 "$TOOLS/usr/bin/appintentsnltrainingprocessor" --infoplist-path "$HERE/$APP/Info.plist" --temp-dir-path "$HERE/build/ssu" --bundle-id io.github.simple-player.ios --product-path "$HERE/$APP" --extracted-metadata-path "$HERE/$APP/Metadata.appintents" --metadata-file-list "$HERE/build/none.txt" --source-file "$HERE/$APP/Info.plist" --archive-ssu-assets > build/siri.log 2>&1 || { cat build/siri.log; exit 1; }
 LC_ALL=C grep -a 'nltraining' build/siri.log | cut -c40-240 || true; tail -c 400 build/siri.log | LC_ALL=C tr -cd '\11\12\15\40-\176'; ls -R "$APP/Metadata.appintents"
+# Without a language in Info.plist the sentences come out empty and Siri understands nothing
+grep -q "top song" "$APP/Metadata.appintents/root.ssu.yaml"; [ -s "$APP/Metadata.appintents/nlu/nlu.lzfse" ]
 python3 - "$APP/Metadata.appintents/extract.actionsdata" <<'P'
 import json,sys
 d=json.load(open(sys.argv[1])); a=d.get("actions",{}); s=d.get("autoShortcuts",[])
