@@ -9,6 +9,7 @@ struct ReplayHome: View {
     @ObservedObject private var history = History.shared
     @State private var span = Span.week
     @State private var story: Story?
+    @State private var made: [Listen]?               // for the self test
     @State private var tick = Date()
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
     private var year: Int { Calendar.current.component(.year, from: tick) }
@@ -28,6 +29,13 @@ struct ReplayHome: View {
                     list("Top songs", stats.songs.prefix(5).map { ($0, "\($0.plays) \($0.plays == 1 ? "play" : "plays")") })
                     list("Top artists", stats.artists.prefix(5).map { ($0, Stats.time($0.seconds)) })
                 } else { Text("Play some music and your listening time shows up here.").foregroundColor(.secondary) }
+                NavigationLink { PlacesPage() } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "map.fill").font(.system(size: 22, weight: .semibold)).foregroundColor(.white).frame(width: 52, height: 52).background(LinearGradient(colors: [Color(0x2EB5A8), Color(0x3E8EF7)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 2) { Text("Places").font(.headline); Text(Places.shared.on ? "Where you listen the most" : "Off. Tap to put your songs on a map").font(.subheadline).foregroundColor(.secondary) }.lineLimit(1)
+                        Spacer(); Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
                 Text("Your listening history stays on this iPhone. To back it up, copy \"Listening history.jsonl\" from the Simple Player folder in Files.").font(.footnote).foregroundColor(.secondary)
             }.padding(20)
         }
@@ -36,6 +44,8 @@ struct ReplayHome: View {
         .fullScreenCover(item: $story) { ReplayStory(story: $0) }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.story)) { n in story = n.object as? Story }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.page)) { n in made = n.object as? [Listen] }
+        .navigationDestination(isPresented: Binding(get: { made != nil }, set: { if !$0 { made = nil } })) { PlacesPage(listens: made ?? []) }
         #endif
     }
 
@@ -56,7 +66,7 @@ struct ReplayHome: View {
 
     private func open(_ sample: Bool) {
         let listens = sample ? Sample.year(Array(player.library.values), year) : history.all
-        story = Story(year: year, stats: Stats(listens, Stats.range(.year, tick)), sample: sample)
+        story = Story(year: year, stats: Stats(listens, Stats.range(.year, tick)), sample: sample, spots: Spot.wide(listens, Stats.range(.year, tick)))
     }
 
     // One bar per day (week and month) or per month
@@ -109,7 +119,8 @@ struct Story: Identifiable {
     let year: Int
     let stats: Stats
     let sample: Bool
-    enum Slide: String, CaseIterable { case hello, minutes, song, songs, artist, artists, album, genre, atmos, months, streak, summary }
+    var spots: [Spot] = []              // wider than on the Places page, so a shared picture doesn't give away an address
+    enum Slide: String, CaseIterable { case hello, minutes, song, songs, artist, artists, album, genre, atmos, places, months, streak, summary }
 
     var slides: [Slide] {
         Slide.allCases.filter {
@@ -120,6 +131,7 @@ struct Story: Identifiable {
             case .genre: return stats.genres.count > 1
             case .atmos: return stats.atmos > 60
             case .streak: return stats.streak > 1
+            case .places: return !spots.isEmpty
             default: return true
             }
         }
@@ -135,6 +147,7 @@ struct Story: Identifiable {
         case .album: return stats.albums.first?.path ?? ""
         case .genre: return stats.genres.first?.path ?? ""
         case .atmos: return stats.topAtmos?.path ?? stats.songs.first?.path ?? ""
+        case .places: return spots.first?.path ?? ""
         case .months, .streak: return stats.songs.dropFirst(3).first?.path ?? stats.songs.last?.path ?? ""
         case .summary: return stats.songs.first?.path ?? ""
         }
@@ -193,6 +206,7 @@ struct ReplayStory: View {
     @State private var passed = 0.0
     @State private var held = false
     @State private var art: [String: UIImage]?
+    @State private var map: MapArt?
     @State private var resume = false
     @State private var sharing: Shared?
     struct Shared: Identifiable { let id = UUID(); let pictures: [UIImage] }
@@ -204,7 +218,7 @@ struct ReplayStory: View {
         GeometryReader { g in
             ZStack {
                 if let art {
-                    ReplayCard(story: story, slide: slide, art: art, moving: true).id(slide).transition(.opacity)
+                    ReplayCard(story: story, slide: slide, art: art, map: map, moving: true).id(slide).transition(.opacity)
                     HStack(spacing: 0) {
                         Color.clear.contentShape(Rectangle()).frame(width: g.size.width * 0.32).onTapGesture { go(-1) }.accessibilityLabel("Back").accessibilityAddTraits(.isButton)
                         Color.clear.contentShape(Rectangle()).onTapGesture { go(1) }.accessibilityLabel("Next").accessibilityAddTraits(.isButton)
@@ -229,6 +243,7 @@ struct ReplayStory: View {
         .task {
             var found: [String: UIImage] = [:]
             for path in story.wanted { if let big = await Library.cover(Playlist.music.appendingPathComponent(path)) { found[path] = await big.byPreparingThumbnail(ofSize: CGSize(width: 900, height: 900)) ?? big } }
+            if !story.spots.isEmpty { Places.shared.learn(story.spots); map = await MapArt.make(story.spots) }
             resume = player.playing
             player.av.pause()
             art = found
@@ -256,7 +271,7 @@ struct ReplayStory: View {
         music.play(story.track(slides[at]))
     }
     private func hold(_ on: Bool) { held = on; music.hold(on) }
-    private func share(_ slides: [Story.Slide]) { sharing = Shared(pictures: slides.compactMap { ReplayCard.picture(story, $0, art ?? [:]) }) }
+    private func share(_ slides: [Story.Slide]) { sharing = Shared(pictures: slides.compactMap { ReplayCard.picture(story, $0, art ?? [:], map) }) }
     private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View { GlassButton(icon: name, name: label, size: 16, room: 42, color: .white, action: action) }
 }
 

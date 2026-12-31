@@ -4,7 +4,7 @@
 #   ios/build.sh simulator   build/SimplePlayer.app with the self test, for the iPhone simulator
 set -euo pipefail
 cd "$(dirname "$0")"
-if [ "${1:-phone}" = simulator ]; then SDK=iphonesimulator; if [ "$(uname -m)" = x86_64 ]; then TARGET=x86_64-apple-ios16.0-simulator; RID=iossimulator-x64; else TARGET=arm64-apple-ios16.0-simulator; RID=iossimulator-arm64; fi; FLAGS=(-Onone -DDEBUG); PLATFORM=iPhoneSimulator
+if [ "${1:-phone}" = simulator ]; then SDK=iphonesimulator; if [ "$(uname -m)" = x86_64 ]; then TARGET=x86_64-apple-ios16.0-simulator; RID=iossimulator-x64; else TARGET=arm64-apple-ios16.0-simulator; RID=iossimulator-arm64; fi; FLAGS=(-Onone -DDEBUG -whole-module-optimization -num-threads 4); PLATFORM=iPhoneSimulator
 else SDK=iphoneos; TARGET=arm64-apple-ios16.0; RID=ios-arm64; FLAGS=(-O -whole-module-optimization); PLATFORM=iPhoneOS; fi
 rm -rf build; APP=build/SimplePlayer.app; FW="$APP/Frameworks/decoder.framework"; mkdir -p "$FW"
 
@@ -28,7 +28,11 @@ plist "$FW/Info.plist" decoder '<key>CFBundleIdentifier</key><string>io.github.s
 plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.github.simple-player.ios</string><key>CFBundleDisplayName</key><string>Simple Player</string>
 <key>CFBundlePackageType</key><string>APPL</string><key>LSRequiresIPhoneOS</key><true/><key>UILaunchScreen</key><dict/>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
-<key>UIBackgroundModes</key><array><string>audio</string></array>
+<key>UIBackgroundModes</key><array><string>audio</string><string>location</string></array>
+<key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Remembers where you listened to a song, for the map in Replay. It stays on your iPhone.</string>
+<key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>With "Always", the map in Replay also knows about songs you play while the iPhone is locked. It stays on your iPhone.</string>
+<key>NSCameraUsageDescription</key><string>Takes the picture behind the words on a lyric card.</string>
 <key>NSPhotoLibraryAddUsageDescription</key><string>Saves your Replay pictures to Photos.</string>
 <key>UIFileSharingEnabled</key><true/><key>LSSupportsOpeningDocumentsInPlace</key><true/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
@@ -37,7 +41,11 @@ plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.gi
 '
 
 SHARED=../mac/Sources/SimplePlayer
-xcrun -sdk "$SDK" swiftc -target "$TARGET" -swift-version 5 -parse-as-library -module-name SimplePlayer "${FLAGS[@]}" \
+# The compiler writes down everything about the Siri parts, the same way Xcode asks for it
+echo '["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","TransientEntity","_AssistantIntentsProvider","_GenerativeFunctionExtractable","_IntentValueRepresentable"]' > build/protocols.json
+CONST=(-emit-const-values-path build/SimplePlayer.swiftconstvalues -Xfrontend -const-gather-protocols-file -Xfrontend build/protocols.json)
+[ "${SDK_MAJOR:=$(xcrun --sdk "$SDK" --show-sdk-version | cut -d. -f1)}" -ge 27 ] && CONST+=(-Xlinker -weak_framework -Xlinker MediaIntents)
+xcrun -sdk "$SDK" swiftc -target "$TARGET" -swift-version 5 -parse-as-library -module-name SimplePlayer "${FLAGS[@]}" "${CONST[@]}" \
   Sources/*.swift "$SHARED"/{Platform,Song,Library,Helper,Lyrics,SingAlong,Covers,Marks,Glass,Playlists,Player,HeadModel,IconShapes,RoomView}.swift \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks -o "$APP/SimplePlayer"
 # The icon, as an asset catalog like any App Store app has
@@ -46,6 +54,20 @@ echo '{"info":{"version":1,"author":"xcode"}}' > build/Assets.xcassets/Contents.
 echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"version":1,"author":"xcode"}}' > "$ICONS/Contents.json"
 xcrun actool build/Assets.xcassets --compile "$APP" --platform "$SDK" --minimum-deployment-target 16.0 --target-device iphone --target-device ipad --app-icon AppIcon --output-partial-info-plist build/icon.plist > /dev/null
 /usr/libexec/PlistBuddy -c "Merge build/icon.plist" "$APP/Info.plist"
+# What Siri and Shortcuts can do with the app, and the sentences for it
+TOOLS="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"; HERE=$PWD
+ls -d "$HERE"/Sources/*.swift > build/sources.txt; for f in Platform Song Library Helper Lyrics SingAlong Covers Marks Glass Playlists Player HeadModel IconShapes RoomView; do echo "$HERE/$SHARED/$f.swift"; done >> build/sources.txt
+echo "$HERE/build/SimplePlayer.swiftconstvalues" > build/consts.txt; : > build/none.txt; mkdir -p build/ssu
+"$TOOLS/usr/bin/appintentsmetadataprocessor" --toolchain-dir "$TOOLS" --module-name SimplePlayer --sdk-root "$(xcrun --sdk "$SDK" --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family iOS --deployment-target 16.0 \
+  --bundle-identifier io.github.simple-player.ios --output "$HERE/$APP" --target-triple "$TARGET" --binary-file "$HERE/$APP/SimplePlayer" --dependency-file build/deps.dat --stringsdata-file build/siri.stringsdata --source-file-list build/sources.txt \
+  --metadata-file-list build/none.txt --static-metadata-file-list build/none.txt --swift-const-vals-list build/consts.txt --compile-time-extraction --deployment-aware-processing --validate-assistant-intents --no-app-shortcuts-localization --force
+"$TOOLS/usr/bin/appintentsnltrainingprocessor" --infoplist-path "$HERE/$APP/Info.plist" --temp-dir-path build/ssu --bundle-id io.github.simple-player.ios --product-path "$HERE/$APP" --extracted-metadata-path "$HERE/$APP/Metadata.appintents" --metadata-file-list build/none.txt --source-file "$HERE/$APP/Info.plist" --archive-ssu-assets > build/siri.log 2>&1 || { cat build/siri.log; exit 1; }
+python3 - "$APP/Metadata.appintents/extract.actionsdata" <<'P'
+import json,sys
+d=json.load(open(sys.argv[1])); a=d.get("actions",{}); s=d.get("autoShortcuts",[])
+print("Siri: actions", sorted(a), "| sentences", sum(len(x.get("phraseTemplates",[])) for x in s), "| queries", sorted(d.get("queries",{})) if isinstance(d.get("queries"),dict) else len(d.get("queries",[])))
+assert "PlayMusic" in a and len(s) >= 6
+P
 # The app's page in the Settings app
 mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -54,6 +76,9 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Swear words</string><key>FooterText</key><string>Covers swears with a beep and stars them out in the lyrics. It needs an .lrc file next to the song. Most of those only say when a line starts, so now and then a word may slip through. "Extra careful" bleeps the whole line instead.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Bleep swears</string><key>Key</key><string>bleep</string><key>DefaultValue</key><false/></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Extra careful</string><key>Key</key><string>bleep careful</string><key>DefaultValue</key><false/></dict>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Siri</string><key>FooterText</key><string>What Siri asked the app for last, and what came of it. Handy when it plays the wrong song.</string></dict>
+<dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Asked for</string><key>Key</key><string>siri asked</string><key>DefaultValue</key><string>Nothing yet</string></dict>
+<dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Result</string><key>Key</key><string>siri answer</string><key>DefaultValue</key><string>-</string></dict>
 </array></dict></plist>
 P
 plutil -lint "$APP/Settings.bundle/Root.plist" > /dev/null

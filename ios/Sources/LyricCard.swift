@@ -2,7 +2,7 @@ import SwiftUI
 
 // A few lines of a song as a picture to share.
 struct LyricCard: View {
-    enum Look: String, CaseIterable { case colors = "Colors", cover = "Cover", paper = "Paper" }
+    enum Look: String, CaseIterable { case colors = "Colors", cover = "Cover", paper = "Paper", photo = "Photo" }
     static let size = CGSize(width: 390, height: 487.5)     // 4 to 5, which fits in most apps
     let lines: [String]
     let title: String, artist: String
@@ -10,6 +10,7 @@ struct LyricCard: View {
     let palette: Palette
     let look: Look
     let cat: Bool
+    var photo: UIImage?                     // already blurred and graded
 
     @MainActor func picture() -> UIImage? {
         let r = ImageRenderer(content: self)
@@ -28,7 +29,7 @@ struct LyricCard: View {
     var body: some View {
         ZStack {
             background
-            VStack(alignment: .leading, spacing: 0) {
+            if look == .photo { overPhoto } else { VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     Group { if let cover { Image(uiImage: cover).resizable().aspectRatio(contentMode: .fill) } else { ZStack { Color(0x2A2E36); Image(systemName: "music.note").foregroundColor(.white.opacity(0.6)) } } }
                         .frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 9))
@@ -43,9 +44,24 @@ struct LyricCard: View {
                     Spacer()
                     if cat { Canvas { c, _ in c.scaleBy(x: 1.25, y: 1.25); Cat.draw(c, .awake, 1, 0, asleep: false) }.frame(width: 80, height: 72).padding(.bottom, -4) }
                 }.frame(height: 40, alignment: .bottom)
-            }.padding(28)
+            }.padding(28) }
         }
         .foregroundColor(ink).frame(width: LyricCard.size.width, height: LyricCard.size.height).clipped().environment(\.colorScheme, .dark)
+    }
+
+    // The picture gets the space, the words sit at the bottom
+    private var overPhoto: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 60)
+            VStack(alignment: .leading, spacing: letters * 0.3) { ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element).font(.system(size: letters * 0.94, weight: .heavy)).fixedSize(horizontal: false, vertical: true) } }
+                .frame(maxWidth: .infinity, alignment: .leading).minimumScaleFactor(0.6).shadow(color: .black.opacity(0.35), radius: 9, y: 1)
+            HStack(alignment: .center, spacing: 10) {
+                if let cover { Image(uiImage: cover).resizable().aspectRatio(contentMode: .fill).frame(width: 38, height: 38).clipShape(RoundedRectangle(cornerRadius: 7)) }
+                VStack(alignment: .leading, spacing: 1) { Text(title).font(.system(size: 14, weight: .bold)); Text(artist).font(.system(size: 12, weight: .medium)).opacity(0.8) }.lineLimit(1)
+                Spacer(minLength: 8)
+                if cat { Canvas { c, _ in Cat.draw(c, .awake, 1, 0, asleep: false) }.frame(width: 64, height: 58).padding(.vertical, -10) } else { Label("Simple Player", systemImage: "music.note").font(.system(size: 11, weight: .semibold)).opacity(0.65) }
+            }.padding(.top, 18)
+        }.padding(26)
     }
 
     @ViewBuilder private var background: some View {
@@ -62,6 +78,12 @@ struct LyricCard: View {
         case .paper:
             Color(0xF4EDE2)
             RadialGradient(colors: [Color(uiColor: palette.light).opacity(0.3), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 360)
+        case .photo:
+            Color(uiColor: palette.deep)
+            if let photo { Image(uiImage: photo).resizable().aspectRatio(contentMode: .fill).frame(width: LyricCard.size.width, height: LyricCard.size.height) }
+            else { RadialGradient(colors: [Color(uiColor: palette.main).opacity(0.8), .clear], center: .top, startRadius: 0, endRadius: 420); Image(systemName: "camera").font(.system(size: 54, weight: .light)).opacity(0.6).offset(y: -70) }
+            // Dark enough for white words on any picture
+            LinearGradient(stops: [.init(color: .clear, location: 0.36), .init(color: Color(uiColor: palette.deep).opacity(0.42), location: 0.66), .init(color: Color(uiColor: palette.deep).opacity(0.86), location: 1)], startPoint: .top, endPoint: .bottom)
         }
     }
 }
@@ -74,6 +96,11 @@ struct LyricSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("card look") private var look = LyricCard.Look.colors
     @AppStorage("card cat") private var cat = true
+    @AppStorage("photo blur") private var blur = 0.6
+    @AppStorage("photo colors") private var match = 0.5
+    @State private var photo: UIImage?
+    @State private var ready: UIImage?
+    private struct Work: Equatable { let photo: UIImage?, blur: Double, match: Double }
     @State private var first: Int
     @State private var last: Int
     @State private var sharing: ReplayStory.Shared?
@@ -89,12 +116,12 @@ struct LyricSheet: View {
         _first = State(initialValue: at); _last = State(initialValue: at)
     }
 
-    private var card: LyricCard { LyricCard(lines: lines.isEmpty ? [] : Array(lines[first...last]), title: song.title, artist: song.artist, cover: cover, palette: Palette.of(song.id, cover), look: look, cat: cat) }
+    private var card: LyricCard { LyricCard(lines: lines.isEmpty ? [] : Array(lines[first...last]), title: song.title, artist: song.artist, cover: cover, palette: Palette.of(song.id, cover), look: look, cat: cat, photo: ready) }
 
     var body: some View {
         NavigationStack {
             GeometryReader { g in
-                let k = min((g.size.width - 40) / LyricCard.size.width, g.size.height * 0.52 / LyricCard.size.height)
+                let k = min((g.size.width - 40) / LyricCard.size.width, g.size.height * (look == .photo && photo != nil ? 0.47 : 0.52) / LyricCard.size.height)
                 VStack(spacing: 14) {
                     card.scaleEffect(k).frame(width: LyricCard.size.width * k, height: LyricCard.size.height * k).clipShape(RoundedRectangle(cornerRadius: 18)).shadow(color: .black.opacity(0.35), radius: 14, y: 6)
                         .accessibilityElement(children: .ignore).accessibilityLabel("Preview of the picture")
@@ -102,6 +129,7 @@ struct LyricSheet: View {
                         Picker("Look", selection: $look) { ForEach(LyricCard.Look.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
                         GlassButton(icon: "pawprint.fill", name: cat ? "Cat: on" : "Cat: off", size: 16, room: 40, color: cat ? .accent : .secondary) { cat.toggle() }
                     }.padding(.horizontal, 20)
+                    if look == .photo { PhotoTools(photo: $photo, blur: $blur, match: $match).padding(.horizontal, 20) }
                     ScrollViewReader { s in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 4) {
@@ -120,9 +148,18 @@ struct LyricSheet: View {
             .background(Color(0x17191D)).navigationTitle("Lyric card").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button { if let p = card.picture() { sharing = .init(pictures: [p]) } } label: { Label("Share", systemImage: "square.and.arrow.up") } }
+                ToolbarItem(placement: .confirmationAction) { Button { if let p = card.picture() { sharing = .init(pictures: [p]) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.disabled(look == .photo && ready == nil) }
             }
             .sheet(item: $sharing) { ShareSheet(items: $0.pictures) }
+            .task(id: Work(photo: photo, blur: blur, match: match)) {
+                guard let photo else { return }
+                let p = Palette.of(song.id, cover), b = blur, m = match
+                let new = await Task.detached(priority: .userInitiated) { PhotoLook.make(photo, p, blur: b, match: m) }.value
+                if !Task.isCancelled { ready = new }
+            }
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: PhoneTest.photo)) { n in look = .photo; photo = (n.object as? UIImage).map(PhotoLook.prepare) }
+            #endif
         }.preferredColorScheme(.dark)
     }
 

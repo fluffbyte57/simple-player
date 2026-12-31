@@ -5,18 +5,19 @@ struct ReplayCard: View {
     let story: Story
     let slide: Story.Slide
     let art: [String: UIImage]
+    var map: MapArt?
     let moving: Bool
     private let palette: Palette
     @State private var started = Date()
     private var s: Stats { story.stats }
 
-    init(story: Story, slide: Story.Slide, art: [String: UIImage], moving: Bool) {
-        self.story = story; self.slide = slide; self.art = art; self.moving = moving
+    init(story: Story, slide: Story.Slide, art: [String: UIImage], map: MapArt? = nil, moving: Bool) {
+        self.story = story; self.slide = slide; self.art = art; self.map = map; self.moving = moving
         palette = Palette.of(story.track(slide), art[story.track(slide)])
     }
 
-    @MainActor static func picture(_ story: Story, _ slide: Story.Slide, _ art: [String: UIImage]) -> UIImage? {
-        let r = ImageRenderer(content: ReplayCard(story: story, slide: slide, art: art, moving: false).frame(width: 390, height: 693.4).foregroundColor(.white).environment(\.colorScheme, .dark))
+    @MainActor static func picture(_ story: Story, _ slide: Story.Slide, _ art: [String: UIImage], _ map: MapArt? = nil) -> UIImage? {
+        let r = ImageRenderer(content: ReplayCard(story: story, slide: slide, art: art, map: map, moving: false).frame(width: 390, height: 693.4).foregroundColor(.white).environment(\.colorScheme, .dark))
         r.scale = 1080 / 390
         r.isOpaque = true
         return r.uiImage
@@ -114,6 +115,17 @@ struct ReplayCard: View {
                 Text("Most played in Atmos").font(.subheadline.weight(.semibold)).opacity(0.8)
                 row(nil, t, "\(t.plays.formatted()) plays", round: false).padding(.top, 8)
             }
+            mark
+        case .places:
+            let towns = Set(story.spots.compactMap { Places.shared.name($0) }).count, first = story.spots.first
+            title("Your music went places")
+            big(towns > 1 ? "\(towns) towns" : story.spots.count == 1 ? "One place" : "\(story.spots.count) places").padding(.top, 6)
+            MapPicture(map: map, spots: story.spots, moving: moving).padding(.top, 18)
+            if let f = first {
+                Text("Most of all\(Places.shared.name(f).map { " in \($0)" } ?? " in one spot"), for \(Stats.time(f.seconds)).").font(.title3.weight(.semibold)).padding(.top, 18)
+                Text("The song of that place: \(f.top).").font(.title3).opacity(0.85).lineLimit(2)
+            }
+            Spacer(minLength: 0)
             mark
         case .months:
             title("Your year, month by month")

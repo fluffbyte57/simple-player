@@ -14,7 +14,7 @@ final class Pace: NSObject {
 
 @MainActor
 enum PhoneTest {
-    static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide")
+    static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide"), photo = Notification.Name("test.photo"), look = Notification.Name("test.look"), page = Notification.Name("test.page")
     nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
     // Asks the build machine for a screenshot and waits until it has been taken
@@ -36,6 +36,7 @@ enum PhoneTest {
             for s in songs { say("song  \(s.url.lastPathComponent): \(s.title) | \(s.artist) | \(s.fullQualityText) | \(s.losslessText) | atmos \(s.atmosText) | \(s.timeText)") }
             check(songs.count >= 9, "found \(songs.count) songs")
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             await pieces(p, songs, check)
             for name in ["06 surround.m4a", "07 raw.ec3"] {
                 guard let s = songs.first(where: { $0.url.lastPathComponent == name }) else { continue }
@@ -256,12 +257,82 @@ enum PhoneTest {
         for s in [songs[1], songs[2], a] { m.like(s, false) }; for s in had.reversed() { m.like(s, true) }
     }
 
+    // Siri, places and photo cards
+    static func fresh(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        func song(_ n: String) -> Song { songs.first { $0.url.lastPathComponent.hasPrefix(n) }! }
+        let paper = song("11"), signal = song("12"), stand = song("16"), kick = song("17"), post = NotificationCenter.default
+        p.volume = 0; _ = p.create("Gym", [kick, signal]); Marks.shared.like(signal, true)
+        for _ in 0..<2 { History.shared.finish(); History.shared.hear(kick, 45) }; History.shared.finish()
+        func means(_ said: String, _ want: Found?) async {
+            let began = Date(), hits = await Finder.shared.find(said, p), took = Int(Date().timeIntervalSince(began) * 1000)
+            check(hits.first?.found == want, "Siri \"\(said)\": \(hits.prefix(3).map { "\($0.found.name) \(String(format: "%.2f", $0.score))" }) in \(took) ms")
+        }
+        await means("play paper boats", .song(paper)); await means("Paper Boats by Sample and Hold", .song(paper)); await means("paperboats", .song(paper)); await means("play signal lost please", .song(signal))
+        await means("please stand by", .song(stand)); await means("Please Stand By by Test Pattern", .song(stand)); await means("songs by the placeholders", .artist("The Placeholders")); await means("Test Pattern", .artist("Test Pattern"))
+        await means("the album Ipsum", .album("Ipsum", "The Placeholders")); await means("my gym playlist", .list("Gym")); await means("play my top song", .song(kick)); await means("my favorite song this week", .song(kick)); await means("my top songs", .smart(.mostPlayed))
+        await means("my liked songs", .smart(.liked)); await means("songs I like", .smart(.liked)); await means("play some music", .anything); await means("", .anything); await means("dolby atmos", .smart(.atmos))
+        await means("the song that goes folded out of yesterday", .song(paper)); await means("play that song that went like every corner holds wonder and water carries away", .song(paper)); await means("the one that says antenna is full of it", .song(signal))
+        await means("back again when morning comes", .song(paper)); await means("the song that goes quarterly tax return municipal office", nil); await means("Bohemian Rhapsody", nil)
+
+        // The commands themselves, as Siri runs them
+        do {
+            _ = try await PlayTopSong().perform(); check(p.current == kick && p.upNext.count > 5, "Siri plays the top song and goes on after it")
+            let l = PlayByLyrics(); l.words = "floating down the river"; _ = try await l.perform(); check(p.current == paper, "Siri plays a song by its lyrics")
+            let m = PlayMusic(); m.what = MusicPick(.list("Gym")); m.shuffled = false; p.shuffle = false; _ = try await m.perform(); check(p.current == kick && p.queue.count == 2, "Siri plays a playlist"); p.shuffle = false
+            _ = try await LikeThisSong().perform(); check(Marks.shared.liked(kick), "Siri likes the song"); _ = try await WhatIsPlaying().perform()
+            let picks = try await MusicPickQuery().suggestedEntities(); check(picks.count > 10 && picks.contains { $0.name == "Gym" } && Set(picks.map(\.id)).count == picks.count, "Siri knows \(picks.count) names")
+            let same = try await MusicPickQuery().entities(for: picks.map(\.id)); check(same.count == picks.count, "Siri finds every name again")
+        } catch { check(false, "Siri: \(error)") }
+        #if canImport(MediaIntents)
+        if #available(iOS 27.0, *) { await SiriAITest.run(p, paper, kick, check) } else { say("Siri on iOS 27 can't be tried here") }
+        #endif
+        let away = Player(); check(away.library.isEmpty, "a player without a screen starts empty"); await away.wake(); check(away.library.count == songs.count, "Siri can use the library without a screen")
+
+        // Lyrics in the search box
+        post.post(name: tab, object: 0); post.post(name: look, object: "water carries it away"); await wait(2); await shot("c-search"); post.post(name: look, object: ""); await wait(0.5)
+
+        // Places
+        let made = Sample.year(songs.filter { !$0.unreadable }, 2026), spots = Spot.all(made), wide = Spot.wide(made, Stats.range(.year, made[0].start))
+        check(spots.count >= 6 && spots.count <= 9 && abs(spots[0].lat - 40.728) < 0.002 && spots[0].seconds > spots[1].seconds, "places: \(spots.count) spots, home first"); check(wide.count < spots.count || wide.count >= 4, "places: \(wide.count) in Replay")
+        check(Places.round(40.72837) == 40.728, "places are rounded to about 100 meters")
+        let old = "{\"title\":\"a\",\"artist\":\"b\",\"album\":\"\",\"genre\":\"\",\"path\":\"x\",\"start\":1000,\"seconds\":60,\"length\":60,\"atmos\":false,\"lossless\":false}", d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970
+        let was = try? d.decode(Listen.self, from: Data(old.utf8)); check(was != nil && was?.lat == nil, "places: history from older versions still opens")
+        check(!Places.shared.on, "places are off until they're switched on")
+        Places.shared.on = true; await wait(1.5); say("places allowed: \(Places.shared.allowed.rawValue)")
+        History.shared.finish(); History.shared.hear(paper, 11); History.shared.hear(paper, 5); for _ in 0..<40 where History.shared.all.last?.lat == nil { await wait(0.3) }
+        let seen = History.shared.all.last; check(abs((seen?.lat ?? 0) - 40.728) < 0.002, "places: the song remembers where it was heard: \(seen?.lat ?? 0), \(seen?.lon ?? 0)")
+        History.shared.finish(); let again = History(); check(again.listens.last?.lat == seen?.lat && seen?.lat != nil, "places are in the history file")
+        post.post(name: show, object: "x"); History.shared.forgetPlaces(); check(!History.shared.listens.contains { $0.lat != nil } && !History().listens.contains { $0.lat != nil } && History().listens.count == History.shared.listens.count, "places can be forgotten, the listens stay"); Places.shared.on = false
+        Places.shared.learn(spots); post.post(name: tab, object: 2); await wait(1); await shot("c-replay"); post.post(name: page, object: made); await wait(5); await shot("c-places"); post.post(name: page, object: nil)
+        let out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let year = Story(year: 2026, stats: Stats(made, Stats.range(.year, made[0].start)), sample: true, spots: wide); check(year.slides.contains(.places), "Replay has the map"); Places.shared.learn(wide)
+        let map = await MapArt.make(wide); say("map picture: \(map.picture != nil)"); check(map.dots.count == wide.count && map.dots.allSatisfy { $0.at.x > 0 && $0.at.x < 1 && $0.at.y > 0 && $0.at.y < 1 }, "all dots are on the map")
+        try? ReplayCard.picture(year, .places, [:], map)?.pngData()?.write(to: out.appendingPathComponent("replay-map.png"))
+        await wait(1); post.post(name: story, object: year); await wait(8); post.post(name: slide, object: year.slides.firstIndex(of: .places) ?? 0); await wait(3); await shot("c-story"); post.post(name: story, object: nil); await wait(1.5)
+
+        // Photo cards
+        guard let lyrics = Lyrics.forSong(paper.url), let raw = UIImage(contentsOfFile: Playlist.music.appendingPathComponent("test-photo.jpg").path) else { check(false, "photo: no test picture"); return }
+        let photo = PhotoLook.prepare(raw)
+        check(photo.size == PhotoLook.size, "photo cut to \(photo.size)")
+        for (name, s) in [("orange", paper), ("green", signal), ("grey", stand)] {
+            let art = await Library.cover(s.url), pal = Palette.of(s.id, art)
+            for (blur, match) in [(0.0, 0.0), (0.6, 0.5), (1.0, 1.0)] where name == "orange" || match > 0 {
+                let began = Date(), i = PhotoLook.make(photo, pal, blur: blur, match: match), took = Date().timeIntervalSince(began)
+                check(i?.size == PhotoLook.size, "photo \(name) blur \(blur) colors \(match): \(Int(took * 1000)) ms")
+                let c = LyricCard(lines: lyrics[1...2].map(\.text), title: s.title, artist: s.artist, cover: art, palette: pal, look: .photo, cat: match == 1, photo: i)
+                try? c.picture()?.jpegData(compressionQuality: 0.85)?.write(to: out.appendingPathComponent("photo-\(name)-\(Int(match * 100)).jpg"))
+            }
+        }
+        p.start(paper, from: songs); post.post(name: openPlayer, object: nil); await wait(1.5); post.post(name: show, object: "card"); await wait(1.5); post.post(name: Self.photo, object: raw); await wait(2.5); await shot("c-photo")
+        post.post(name: show, object: "no card"); await wait(1)
+    }
+
     // Lyric cards and karaoke
     static func karaoke(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
         guard let paper = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }), let lyrics = Lyrics.forSong(paper.url) else { return }
         let art = await Library.cover(paper.url), out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         var good = 0
-        for (i, look) in LyricCard.Look.allCases.enumerated() {
+        for (i, look) in LyricCard.Look.allCases.filter({ $0 != .photo }).enumerated() {
             let c = LyricCard(lines: lyrics[i * 2..<min(6, i * 2 + 1 + i)].map(\.text), title: paper.title, artist: paper.artist, cover: art, palette: Palette.of(paper.id, art), look: look, cat: true)
             if let u = c.picture(), Int(u.size.width * u.scale) == 1080, Int((u.size.height * u.scale).rounded()) == 1350 { good += 1; try? u.pngData()?.write(to: out.appendingPathComponent("lyrics-\(look.rawValue).png")) }
         }

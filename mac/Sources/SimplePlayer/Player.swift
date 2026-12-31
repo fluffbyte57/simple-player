@@ -47,6 +47,8 @@ final class Player: ObservableObject {
     @Published private(set) var place = 0 { didSet { keepSoon() } }     // where in it we are
     private var source: [Song] = []                         // the list playback started from
     var heard: ((Song, Double) -> Void)?                    // a bit more of a song was really listened to (seconds)
+    var chosen: ((Song) -> Void)?                           // somebody picked a song by hand
+    var bySiri = false
     var turned: (() -> Void)?                               // a song ended, was skipped or started over
     var roomChanged: (() -> Void)?                          // a 3D room appeared or went away
     var extraInfo: ((Song) -> [String: Any])?               // more for the lock screen
@@ -177,6 +179,7 @@ final class Player: ObservableObject {
         movedOnItsOwn = false
         buildQueue()
         load(song)
+        if !bySiri { chosen?(song) }
     }
 
     var upNext: [QueueItem] { place + 1 < queue.count ? Array(queue[(place + 1)...]) : [] }

@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct SimplePlayerApp: App {
-    @StateObject private var player = Player()
+    @StateObject private var player = Player.shared
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {

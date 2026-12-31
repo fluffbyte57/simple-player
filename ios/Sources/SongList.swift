@@ -10,6 +10,7 @@ struct SongList: View {
     @State private var plays: [String: Int] = [:]
     private var everything: Bool { list == nil && smart == nil }
     @State private var search = ""
+    @State private var sung: [Song] = []              // songs with the searched words in their lyrics
     @State private var picking = false
     @State private var naming: Song?
     @State private var name = ""
@@ -20,10 +21,7 @@ struct SongList: View {
     private var songs: [Song] {
         var all: [Song]
         if let live { all = live.songs.compactMap { player.library[$0] } } else if let smart { all = smart.songs(player, plays: plays) } else {
-            all = player.library.values.sorted {
-                for (a, b) in [($0.artist, $1.artist), ($0.album, $1.album)] { let c = a.localizedStandardCompare(b); if c != .orderedSame { return c == .orderedAscending } }
-                return $0.trackNo != $1.trackNo ? $0.trackNo < $1.trackNo : $0.title.localizedStandardCompare($1.title) == .orderedAscending
-            }
+            all = player.everySong
         }
         for word in search.split(separator: " ") { all = all.filter { s in [s.title, s.artist, s.album].contains { $0.localizedStandardContains(word) } } }
         return all
@@ -49,11 +47,29 @@ struct SongList: View {
                     }
             }
             .onMove(perform: list == nil || !search.isEmpty ? nil : { from, to in move(shown, from, to) })
+            if everything, !search.isEmpty {
+                let more = sung.filter { s in !shown.contains(s) }
+                if !more.isEmpty {
+                    Section { ForEach(more) { s in Button { player.start(s, from: more) } label: { row(s) }.listRowBackground(Color.clear).contextMenu { menu(s) } } }
+                        header: { Label("In the lyrics", systemImage: "quote.bubble").font(.subheadline.weight(.semibold)).foregroundColor(.accent) }
+                }
+            }
         }
         .listStyle(.plain)
         .background(Color(0x17191D))
         .scrollContentBackground(.hidden)
-        .searchable(text: $search, prompt: "Search")
+        .searchable(text: $search, prompt: everything ? "Songs, artists or lyrics" : "Search")
+        .task(id: search) {
+            let words = Words.split(search)
+            guard everything, words.count >= 2, search.count >= 6 else { sung = []; return }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return }
+            let hits = await Finder.shared.sung(words, player, plays: History.shared.plays)
+            if !Task.isCancelled { sung = hits.prefix(12).compactMap { if case .song(let s) = $0.found { return s }; return nil } }
+        }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.look)) { n in if everything { search = n.object as? String ?? "" } }
+        #endif
         .navigationTitle(list?.name ?? smart?.title ?? "Songs")
         .toolbar {
             if !everything, !shown.isEmpty {
@@ -66,7 +82,7 @@ struct SongList: View {
         }
         .refreshable { await player.refresh() }
         .onAppear { if smart == .mostPlayed { plays = History.shared.plays } }
-        .overlay { if shown.isEmpty { empty } }
+        .overlay { if shown.isEmpty && (search.isEmpty || sung.isEmpty) { empty } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .folder, .mpeg4Movie, .data], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { Task { await player.bringIn(urls) } }
         }

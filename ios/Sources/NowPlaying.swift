@@ -15,6 +15,7 @@ struct NowPlaying: View {
     @ObservedObject private var clean = Clean.shared
     @State private var card: LyricSheet.Start?
     @State private var artist: Artist?
+    @State private var place: Song?
 
     // Only what this song has; the choice itself is remembered for songs that have it
     private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
@@ -62,6 +63,7 @@ struct NowPlaying: View {
         .background(CoverGlow())
         .sheet(item: $artist) { a in NavigationStack { ArtistPage(name: a.name).navigationDestination(for: Smart.self) { SongList(list: nil, smart: $0) }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { artist = nil } } } } }
         .sheet(item: $card) { LyricSheet($0) }
+        .sheet(item: $place) { s in NavigationStack { PlacesPage(song: s).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { place = nil } } } }.preferredColorScheme(.dark) }
         .sheet(isPresented: $queue) { UpNext(player).presentationDetents([.medium, .large]) }
         // Messages show up here while the player is open; from the page below they would close it
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
@@ -107,6 +109,7 @@ struct NowPlaying: View {
                         Picker("Voice taken out by", selection: $karaoke.maker) { ForEach(Karaoke.Maker.allCases, id: \.self) { Text($0.rawValue) } }
                     } label: { Label("Karaoke", systemImage: "music.mic") }
                     Button { showArtist() } label: { Label("Go to artist", systemImage: "person.crop.circle") }
+                    Button { place = player.current } label: { Label("Where I played it", systemImage: "map") }
                     BedtimeMenu()
                     Toggle(isOn: $clean.on) { Label("Bleep swears", systemImage: "speaker.slash") }
                     Toggle(isOn: $cat) { Label("Cat", systemImage: "pawprint") }

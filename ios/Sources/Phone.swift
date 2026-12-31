@@ -12,11 +12,14 @@ enum Output {
 }
 
 extension Player {
+    static let shared = Player()                            // one for the screen and for Siri
+
     func phoneSetup() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
         try? session.setSupportsMultichannelContent(true)
-        try? session.setActive(true)
+        // Siri can start the app without a screen just to ask something; that shouldn't stop other music
+        if UIApplication.shared.applicationState != .background { try? session.setActive(true) }
         let center = NotificationCenter.default
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             // After a phone call, carry on if iOS says that's fine
@@ -35,7 +38,18 @@ extension Player {
         try? FileManager.default.createDirectory(at: Playlist.folder, withIntermediateDirectories: true)
         heard = { song, seconds in History.shared.hear(song, seconds) }
         turned = { History.shared.finish() }
-        extraInfo = { LockArt.info(for: $0) }
+        extraInfo = { s in
+            var info = LockArt.info(for: s)
+            #if canImport(MediaIntents)
+            if #available(iOS 27.0, *) { info.merge(SiriAI.nowPlaying(s)) { a, _ in a } }
+            #endif
+            return info
+        }
+        chosen = { s in
+            #if canImport(MediaIntents)
+            if #available(iOS 27.0, *) { SiriAI.learn(s) }
+            #endif
+        }
         Karaoke.shared.watch(self)
         roomChanged = { [weak self] in if let self { LockArt.prepare(self) } }
     }
@@ -48,9 +62,11 @@ extension Player {
         return (size, date.timeIntervalSince1970)
     }
 
-    func refresh() async {
+    // The library as it was last time
+    func recall() async {
+        guard library.isEmpty else { return }
         let root = Playlist.music.path + "/"
-        library = await Task.detached {
+        let songs = await Task.detached { () -> [String: Song] in
             guard let data = try? Data(contentsOf: Player.memory), let known = try? JSONDecoder().decode([Known].self, from: data) else { return [:] }
             var songs: [String: Song] = [:]
             for k in known {
@@ -60,6 +76,12 @@ extension Player {
             }
             return songs
         }.value
+        if library.isEmpty { library = songs }
+    }
+
+    func refresh() async {
+        let root = Playlist.music.path + "/"
+        await recall()
         restore(sure: false)
         await scan()
         restore(sure: true)
@@ -69,6 +91,7 @@ extension Player {
             try? JSONEncoder().encode(known).write(to: Player.memory, options: .atomic)
         }.value
         await Explicit.shared.refresh(library)
+        SiriSentences.updateAppShortcutParameters()          // new songs and playlists are new words for Siri
     }
 
     // Copies files or whole folders picked in the Files app into this app.

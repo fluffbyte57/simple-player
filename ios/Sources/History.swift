@@ -8,6 +8,7 @@ struct Listen: Codable {
     var seconds = 0.0                   // really played
     var length = 0.0
     var atmos = false, lossless = false
+    var lat: Double?, lon: Double?      // where, if that's switched on; about 100 meters exact
 
     var counts: Bool { seconds >= 30 || seconds >= length / 2 }     // enough to call it a play
 }
@@ -39,7 +40,10 @@ final class History: ObservableObject {
             now = Listen(title: s.title, artist: s.artist, album: s.album, genre: s.genre, path: path, start: Date(), length: s.duration, atmos: s.atmos == true, lossless: s.lossless)
             saved = 0
         }
+        let before = now!.seconds
         now!.seconds += seconds
+        // Not right away: skipping through songs shouldn't ask for the location every time
+        if before < 12, now!.seconds >= 12, let began = now?.start { Places.shared.here { [weak self] lat, lon in if self?.now?.start == began { self?.now?.lat = lat; self?.now?.lon = lon } } }
         if now!.seconds - saved > 15 { saved = now!.seconds; try? coder.encode(now!).write(to: unfinished, options: .atomic) }
     }
 
@@ -55,6 +59,23 @@ final class History: ObservableObject {
         listens.append(l)
         let line = d + Data("\n".utf8)
         if let h = try? FileHandle(forWritingTo: file) { _ = try? h.seekToEnd(); try? h.write(contentsOf: line); try? h.close() } else { try? line.write(to: file) }
+    }
+
+    // What was listened to stays, only the places go
+    func forgetPlaces() {
+        now?.lat = nil; now?.lon = nil
+        for i in listens.indices where listens[i].lat != nil { listens[i].lat = nil; listens[i].lon = nil }
+        let reader = JSONDecoder(); reader.dateDecodingStrategy = .secondsSince1970
+        if let text = try? String(contentsOf: file, encoding: .utf8) {
+            let lines = text.split(separator: "\n").map { line -> String in
+                guard var l = try? reader.decode(Listen.self, from: Data(line.utf8)), l.lat != nil || l.lon != nil else { return String(line) }
+                l.lat = nil; l.lon = nil
+                return (try? coder.encode(l)).flatMap { String(data: $0, encoding: .utf8) } ?? String(line)
+            }
+            try? (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        try? FileManager.default.removeItem(at: unfinished)
+        Places.shared.forgetNames()
     }
 
     // Including the song that's playing right now
@@ -139,6 +160,8 @@ enum Sample {
         func dice() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 33) / Double(1 << 31) }
         let order = songs.sorted { Covers.key($0) < Covers.key($1) }, weights = order.indices.map { 1 / pow(Double($0) + 1.4, 0.85) }, total = weights.reduce(0, +)
         var out: [Listen] = []
+        // Home, work and the gym in one city, the park at weekends, and two trips
+        let home = (40.728, -73.994), spots = [home, home, home, (40.755, -73.986), (40.755, -73.986), (40.741, -74.003), (40.782, -73.966), (40.678, -73.944)]
         for day in 0..<365 {
             let busy = 0.55 + 0.45 * sin(Double(day) / 58 + 1), resting = dice() < 0.09 && !(150...196).contains(day)
             if resting { continue }
@@ -149,6 +172,8 @@ enum Sample {
                 let start = cal.date(byAdding: .minute, value: day * 1440 + hour * 60 + Int(dice() * 59), to: first)!
                 out.append(Listen(title: s.title, artist: s.artist, album: s.album, genre: s.genre, path: s.id.replacingOccurrences(of: Playlist.music.path + "/", with: ""), start: start,
                                   seconds: dice() < 0.12 ? 12 + dice() * 15 : length * (0.7 + 0.3 * dice()), length: length, atmos: s.atmos == true, lossless: s.lossless))
+                let trip = (96...103).contains(day) ? (25.782, -80.134) : (212...222).contains(day) ? (41.882, -87.632) : nil, p = trip ?? spots[(i * 7 + hour) % spots.count]
+                out[out.count - 1].lat = Places.round(p.0); out[out.count - 1].lon = Places.round(p.1)
             }
         }
         return out
