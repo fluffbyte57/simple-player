@@ -4,6 +4,7 @@ struct LyricLine: Identifiable, Equatable {
     struct Word: Equatable { var text: String, start: Double, end: Double; var glued = false }      // glued: the next one follows without a space
     let id: Int; let time: Double?; let text: String
     var words: [Word] = []                          // when each word is sung; empty without times
+    var exact = false                               // the file said so, instead of working it out
 }
 
 enum Lyrics {
@@ -99,6 +100,7 @@ enum Lyrics {
             let near = (max(0, i - 4)...min(lines.count - 1, i + 4)).filter { $0 != i }.compactMap { paces[$0] }
             let pace = min(middle(near) ?? usual, usual * 1.6), limit = room[i].map { $0 * 0.94 } ?? .infinity
             if let last = lines[i].words.last {
+                lines[i].exact = true
                 if last.end <= last.start { lines[i].words[lines[i].words.count - 1].end = max(last.start + 0.1, min(last.start + beats(last.text) * pace, lines[i].time! + limit)) }
                 continue
             }

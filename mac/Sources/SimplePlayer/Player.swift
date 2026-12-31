@@ -245,7 +245,7 @@ final class Player: ObservableObject {
         problem = nil; position = start ?? 0; resumeAt = start; length = song.duration; lyricIndex = -1
         if !blending { dropTail(); incoming = 0 }
         fading = blending ? 0 : 1; setLoudness()
-        lyrics = Lyrics.forSong(song.url)
+        readLyrics()
         feed?.stop()
         feed = song.atmos == true && roomShown ? SceneFeed(song) : nil
         paceFeed()
@@ -271,6 +271,9 @@ final class Player: ObservableObject {
         }
         tellMac()
     }
+
+    var cleanLyrics: (([LyricLine]) -> [LyricLine])?        // stars out swears, if that's switched on
+    func readLyrics() { lyrics = current.flatMap { Lyrics.forSong($0.url) }.map { cleanLyrics?($0) ?? $0 } }
 
     private func failed(_ error: Error?) {
         av.replaceCurrentItem(with: nil)

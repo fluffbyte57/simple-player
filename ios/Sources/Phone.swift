@@ -36,6 +36,7 @@ extension Player {
         heard = { song, seconds in History.shared.hear(song, seconds) }
         turned = { History.shared.finish() }
         extraInfo = { LockArt.info(for: $0) }
+        Karaoke.shared.watch(self)
         roomChanged = { [weak self] in if let self { LockArt.prepare(self) } }
     }
 
@@ -67,6 +68,7 @@ extension Player {
             let known = now.compactMap { s in Player.stamp(s.id).map { Known(path: String(s.id.dropFirst(root.count)), size: $0.0, changed: $0.1, song: s) } }
             try? JSONEncoder().encode(known).write(to: Player.memory, options: .atomic)
         }.value
+        await Explicit.shared.refresh(library)
     }
 
     // Copies files or whole folders picked in the Files app into this app.

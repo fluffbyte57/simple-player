@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SongList: View {
     @EnvironmentObject var player: Player
     @ObservedObject private var marks = Marks.shared
+    @ObservedObject private var explicit = Explicit.shared
     let list: Playlist?                             // nil = all songs, or one of the lists that make themselves
     var smart: Smart?
     @State private var plays: [String: Int] = [:]
@@ -92,7 +93,7 @@ struct SongList: View {
                     Text(s.title).foregroundColor(s == player.current ? .accent : .primary)
                     if smart != .liked && marks.liked(s) { Image(systemName: "heart.fill").font(.caption2).foregroundColor(Color(0xFF5A5F)).accessibilityLabel("Liked") }
                 }
-                Text(s.artist).font(.subheadline).foregroundColor(.secondary)
+                HStack(spacing: 5) { if explicit.has(s) { EMark() }; Text(s.artist).font(.subheadline).foregroundColor(.secondary) }
             }.lineLimit(1)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {

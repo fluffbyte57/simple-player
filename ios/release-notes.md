@@ -1,6 +1,12 @@
-**A real crossfade, likes and artists.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
+**Bleep the swears.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.7.0**
+**New in 1.8.0**
+- **Explicit songs have an E,** found in the file or in the lyrics.
+- **Bleep swears:** switch it on in the **Settings** app (Apps > Simple Player) or under **...** in the player. The classic beep covers the word, some of the music keeps playing underneath, and the lyrics show s***.
+- It needs an `.lrc` file. Most of those only say when a line starts, so now and then a word slips through or the beep is a little off. **Extra careful** in the Settings app bleeps the whole line instead.
+- With karaoke on, only the singer is bleeped and all of the music stays.
+
+**From 1.7.0**
 - **A real crossfade:** the end of one song now plays under the start of the next. Choose 3, 6 or 10 seconds under **...**.
 - **Like songs** with the heart in the player, or by swiping a song to the left. They're collected in **Liked**.
 - **Playlists that make themselves:** Liked, Most Played and Dolby Atmos, at the top of Playlists.

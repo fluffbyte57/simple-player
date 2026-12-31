@@ -157,6 +157,7 @@ enum PhoneTest {
             let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
             p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover")
             await blend(p, songs, check)
+            await swearing(p, songs, check)
             await extras(p, songs, check)
             await karaoke(p, songs, check)
             NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
@@ -183,6 +184,39 @@ enum PhoneTest {
         await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) }; NotificationCenter.default.post(name: tab, object: 3); await wait(1.5); await shot("c-artists"); NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
         for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
         NotificationCenter.default.post(name: tab, object: 0)
+    }
+
+    static func swearing(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        let yes = ["Fuck", "fuckin\u{2019}", "shit,", "f**k", "f***", "BITCHES!", "Motherfucker", "Scheiße", "mierda"], no = ["shiitake", "class", "Scunthorpe", "assassin", "cocktail", "peacock", "signal", "****", "damn", "Dickens", "vergangen", "Reputation", "wanken"]
+        check(yes.allSatisfy { Swears.has($0) } && !no.contains { Swears.has($0) } && Swears.has("dick") && !Swears.has("dick", german: true), "swears are told apart: missed \(yes.filter { !Swears.has($0) }), wrong \(no.filter { Swears.has($0) })")
+        guard let s = songs.first(where: { $0.url.lastPathComponent.hasPrefix("12") }), let raw = Lyrics.forSong(s.url), let word = raw[1].words.first(where: { $0.text == "shit" }) else { check(false, "the song with a swear is there"); return }
+        let clean = Swears.clean(raw), b = Swears.bleeps(raw, careful: false), c = Swears.bleeps(raw, careful: true)
+        check(clean[1].text == "This damn antenna is full of s*** today" && clean[1].words[6].text == "s***" && clean[0] == raw[0], "lyrics are starred out: \(clean[1].text)")
+        check(b.count == 1 && b[0].lowerBound < word.start && b[0].upperBound > word.end && b[0].upperBound - b[0].lowerBound < 2 && c.count == 1 && c[0].lowerBound < 4 && c[0].upperBound > b[0].upperBound - 0.01, "bleep from \(b), careful \(c)")
+        // Every sound in the same place: a voice in the middle, something else on the left
+        let k = Backing(); k.format = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+        k.bleep([1.0...1.5])
+        func strength(_ at: Double, _ hz: Double) -> Double {
+            var left = (0..<9600).map { i in Float(0.3 * sin(2 * .pi * 300 * (at + Double(i) / 48000))) }, right = left; let list = AudioBufferList.allocate(maximumBuffers: 2); defer { free(list.unsafeMutablePointer) }
+            left.withUnsafeMutableBytes { l in right.withUnsafeMutableBytes { r in list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 38400, mData: l.baseAddress); list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 38400, mData: r.baseAddress); k.mix(list.unsafeMutablePointer, 9600, at: at) } }
+            var x = 0.0, y = 0.0; for i in 2400..<9600 { let a = 2 * .pi * hz * (at + Double(i) / 48000); x += Double(left[i]) * sin(a); y += Double(left[i]) * cos(a) }; return (x * x + y * y).squareRoot() / 3600
+        }
+        let before = strength(0.5, 300), voice = strength(1.1, 300), beep = strength(1.2, 1000), after = strength(1.8, 300), quiet = strength(2.2, 1000)
+        check(abs(before - 0.3) < 0.01 && voice < 0.005 && abs(beep - 0.17) < 0.01 && abs(after - 0.3) < 0.01 && quiet < 0.002, "bleep covers the voice: \(voice) of \(before), beep \(beep), then \(after) and \(quiet)")
+        // The mark in the file itself
+        func box(_ n: String, _ d: Data) -> Data { var x = Data(withUnsafeBytes(of: UInt32(d.count + 8).bigEndian) { Array($0) }); x += Data(n.utf8); return x + d }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("rated.m4a"), value = box("data", Data([0, 0, 0, 21, 0, 0, 0, 0, 1]))
+        try? (box("ftyp", Data("M4A 0000".utf8)) + box("mdat", Data(count: 5000)) + box("moov", box("mvhd", Data(count: 100)) + box("udta", box("meta", Data(count: 4) + box("hdlr", Data(count: 25)) + box("ilst", box("trkn", Data(count: 24)) + box("rtng", value)))))).write(to: file)
+        check(Explicit.rating(file) == 1 && Explicit.rating(s.url) == nil, "explicit mark in a file is found")
+        await Explicit.shared.refresh(p.library)
+        check(Explicit.shared.has(s) && Explicit.shared.songs.count == 2, "songs with an E: \(Explicit.shared.songs.sorted())")
+        // For real
+        Clean.shared.on = true; p.start(s, from: songs); await wait(1.5)
+        check(p.lyrics?[1].text.contains("s***") == true && p.av.currentItem?.audioMix != nil && Karaoke.shared.backing.calls > 3 && Karaoke.shared.bleeps.count == 1, "bleeping is on for this song, tapped \(Karaoke.shared.backing.calls) times")
+        NotificationCenter.default.post(name: show, object: "Lyrics"); p.seek(Karaoke.shared.bleeps.first?.lowerBound ?? 5); await wait(0.8); p.av.pause(); await wait(0.6); await shot("a-bleep"); NotificationCenter.default.post(name: show, object: "Cover")
+        p.start(songs.first { $0.url.lastPathComponent.hasPrefix("13") } ?? s, from: songs); await wait(1); check(p.av.currentItem?.audioMix == nil, "songs without swears are left alone")
+        UserDefaults.standard.set(false, forKey: "bleep"); await wait(0.5); check(!Clean.shared.on, "the switch in the Settings app works"); p.start(s, from: songs); await wait(1)
+        check(p.lyrics?[1].text.contains("shit") == true && p.av.currentItem?.audioMix == nil, "and everything is back to normal")
     }
 
     // One song into the next, likes, artists and the lists that make themselves

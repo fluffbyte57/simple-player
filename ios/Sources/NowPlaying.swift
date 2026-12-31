@@ -11,6 +11,8 @@ struct NowPlaying: View {
     @AppStorage("cat") private var cat = true
     @ObservedObject private var bed = Bedtime.shared
     @ObservedObject private var karaoke = Karaoke.shared
+    @ObservedObject private var explicit = Explicit.shared
+    @ObservedObject private var clean = Clean.shared
     @State private var card: LyricSheet.Start?
     @State private var artist: Artist?
 
@@ -36,7 +38,7 @@ struct NowPlaying: View {
                         Cover(corner: 9).frame(width: 60, height: 60)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(player.current?.title ?? "").font(.headline)
-                            Text(player.problem ?? player.current?.artist ?? "").foregroundColor(player.problem == nil ? .secondary : .accent)
+                            HStack(spacing: 5) { if let s = player.current, explicit.has(s) { EMark() }; Text(player.problem ?? player.current?.artist ?? "").foregroundColor(player.problem == nil ? .secondary : .accent) }
                         }.lineLimit(1)
                         Spacer(minLength: 0)
                         if let s = player.current { HeartButton(song: s) }
@@ -76,7 +78,7 @@ struct NowPlaying: View {
                 Text(player.problem ?? player.current.map { $0.album.isEmpty ? $0.artist : "\($0.artist)  ·  \($0.album)" } ?? "").foregroundColor(player.problem == nil ? .secondary : .accent).lineLimit(2)
                     .contentShape(Rectangle()).onTapGesture(perform: showArtist).accessibilityAddTraits(.isButton).accessibilityHint("Opens the artist")
                 if let s = player.current {
-                    HStack(spacing: 6) { chip(s.lossless ? s.losslessText : s.unreadable ? "Lossless: unknown" : "Not lossless", s.lossless); if s.atmos == true { chip("Dolby Atmos", true) } }.padding(.top, 4)
+                    HStack(spacing: 6) { if explicit.has(s) { EMark(size: 11) }; chip(s.lossless ? s.losslessText : s.unreadable ? "Lossless: unknown" : "Not lossless", s.lossless); if s.atmos == true { chip("Dolby Atmos", true) } }.padding(.top, 4)
                     Text(s.fullQualityText).font(.caption).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading); if let s = player.current { HeartButton(song: s) } } }
@@ -106,6 +108,7 @@ struct NowPlaying: View {
                     } label: { Label("Karaoke", systemImage: "music.mic") }
                     Button { showArtist() } label: { Label("Go to artist", systemImage: "person.crop.circle") }
                     BedtimeMenu()
+                    Toggle(isOn: $clean.on) { Label("Bleep swears", systemImage: "speaker.slash") }
                     Toggle(isOn: $cat) { Label("Cat", systemImage: "pawprint") }
                 } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 || bed.on || karaoke.on ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
                     .buttonStyle(.plain).glass(Circle()).accessibilityLabel("More")

@@ -8,6 +8,7 @@ final class Backing: @unchecked Sendable {
     private let lock = NSLock()
     private var parts: [Int16] = [], done: [Bool] = [], step = 1, blend: Float = 0      // music left and right, voice left and right
     private var levels: (music: Float, voice: Float) = (1, 0)
+    private var bleeps: [ClosedRange<Double>] = [], hush: Float = 0      // when to bleep, and how far the voice is hidden right now
     var format = AudioStreamBasicDescription()
     private(set) var calls = 0                              // for the self test
 
@@ -20,6 +21,7 @@ final class Backing: @unchecked Sendable {
     func clear() { lock.lock(); parts = []; done = []; lock.unlock() }
     // -1 is only the music, 1 is only the voice, and in the middle it's the whole song
     func balance(_ x: Double) { lock.lock(); levels = (Float(min(1, 1 - x)), Float(min(1, 1 + x))); lock.unlock() }
+    func bleep(_ b: [ClosedRange<Double>]) { lock.lock(); bleeps = b; lock.unlock() }
     // The first piece that's still missing, from this moment on
     func missing(at t: Double, ahead: Int) -> Int? {
         lock.lock(); defer { lock.unlock() }
@@ -52,20 +54,31 @@ final class Backing: @unchecked Sendable {
         calls += 1
         let k = Unmix.rate / format.mSampleRate, slope = Float(1 / (0.06 * format.mSampleRate)), first = start * Unmix.rate, all = (0..<channels).compactMap(channel)
         guard !all.isEmpty else { return }
-        let (music, voice) = levels
+        let (music, voice) = levels, rate = format.mSampleRate, until = start + Double(frames) / rate
+        let near = bleeps.filter { $0.upperBound >= start && $0.lowerBound <= until }, quick = Float(1 / (0.006 * rate))
+        guard !near.isEmpty || hush > 0 || blend > 0 || !done.isEmpty else { return }
         parts.withUnsafeBufferPointer { m in
             for i in 0..<frames {
                 let x = max(0, first + Double(i) * k), j = Int(x), ok = done.indices.contains(j / step) && done[j / step] && (j + 1) * 4 + 3 < m.count
                 blend += max(-slope, min(slope, (ok ? 1 : 0) - blend))
-                guard blend > 0 else { continue }
+                let t = start + Double(i) / rate
+                if !near.isEmpty || hush > 0 { hush += max(-quick, min(quick, (near.contains { $0.contains(t) } ? 1 : 0) - hush)) }
+                guard blend > 0 || hush > 0 else { continue }
+                // The classic beep. Not needed when karaoke has already taken the whole voice out.
+                let beep = hush > 0 ? Float(sin(2 * .pi * 1000 * t)) * 0.17 * hush * (1 - blend + (voice > 0 ? blend : 0)) : 0
+                // Singers are in the middle; what's different between left and right is mostly music, so that can stay
+                let wide = all.count > 1 ? (all[0].0[i * all[0].1] - all[1].0[i * all[1].1]) * 0.6 : 0
                 for c in all.indices {
                     let (p, gap) = all[c]
-                    var v = p[i * gap] * (1 - blend)
+                    var o = p[i * gap]
+                    if hush > 0 { o = o * (1 - hush) + (c == 0 ? wide : c == 1 ? -wide : c == 2 ? 0 : o * 0.35) * hush }
+                    var v = o * (1 - blend)
                     if c < 2, (j + 1) * 4 + 3 < m.count {
                         let part = Float(x - Double(j))
                         func at(_ k: Int) -> Float { let a = Float(m[j * 4 + k]); return a + (Float(m[(j + 1) * 4 + k]) - a) * part }
-                        v += (at(c) * music + at(c + 2) * voice) / 32767 * blend
+                        v += (at(c) * music + at(c + 2) * voice * (1 - hush)) / 32767 * blend
                     }
+                    if c < 2 { v += beep }
                     p[i * gap] = v
                 }
             }
@@ -113,18 +126,25 @@ final class Karaoke: ObservableObject {
         return nil
     }
 
+    // Follows the player from the start, because the bleep uses the same place in the sound
+    func watch(_ p: Player) {
+        guard player == nil else { return }
+        player = p
+        following = p.av.publisher(for: \.currentItem).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.next() }
+        p.cleanLyrics = { Clean.shared.on ? Swears.clean($0) : $0 }
+        Clean.shared.changed = { [weak self] in self?.player?.readLyrics(); self?.next() }
+    }
+    private var following: AnyCancellable?
+    private(set) var bleeps: [ClosedRange<Double>] = []
+    func bleeping(_ t: Double) -> Bool { bleeps.contains { $0.contains(t) } }
+
     func toggle(_ p: Player) { if on { stop() } else { start(p) } }
 
     func start(_ p: Player) {
         UIDevice.current.isBatteryMonitoringEnabled = true
         if let why = Karaoke.blocked() { p.notice = why; return }
-        player = p; on = true
-        p.tailMade = { [weak self] item in
-            guard let backing = self?.backing else { return }
-            Task { if let mix = await Karaoke.mix(item, backing) { item.audioMix = mix } }
-        }
-        watching = []
-        p.av.publisher(for: \.currentItem).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.next() }.store(in: &watching)
+        watch(p); on = true; watching = []
+        next()
         let c = NotificationCenter.default
         for n in [Notification.Name.NSProcessInfoPowerStateDidChange, UIDevice.batteryLevelDidChangeNotification, UIDevice.batteryStateDidChangeNotification, ProcessInfo.thermalStateDidChangeNotification] {
             c.publisher(for: n).receive(on: DispatchQueue.main).sink { [weak self] _ in if let why = Karaoke.blocked() { self?.stop(why) } }.store(in: &watching)
@@ -134,20 +154,28 @@ final class Karaoke: ObservableObject {
     func stop(_ why: String? = nil) {
         guard on else { return }
         on = false; ready = false; watching = []; work?.cancel(); work = nil
-        player?.av.currentItem?.audioMix = nil; player?.tailMade = nil
-        backing = Backing(); model = nil
+        model = nil
+        next()                                          // bleeping may have to go on
         if let why { player?.notice = why }
     }
 
-    // A song started: put the tap on it and begin taking the voice out, a little ahead of the music.
+    // A song started: get into its sound if there's something to do, and for karaoke begin taking the voice out, a little ahead of the music.
     private func next() {
-        work?.cancel(); ready = false
-        guard on, let p = player, let song = p.current, let item = p.av.currentItem else { return }
+        work?.cancel(); ready = false; bleeps = []
+        guard let p = player, let song = p.current, let item = p.av.currentItem else { return }
         backing = Backing(); backing.balance(balance)
-        guard song.duration <= Karaoke.longest else { p.notice = "This one is too long for karaoke."; return }
-        let backing = backing, length = song.duration
+        if Clean.shared.on { bleeps = Swears.bleeps(Lyrics.forSong(song.url) ?? [], careful: Clean.shared.careful); backing.bleep(bleeps) }
+        guard on || !bleeps.isEmpty else { p.tailMade = nil; if item.audioMix != nil { item.audioMix = nil }; return }
+        p.tailMade = { [weak self] item in
+            guard let backing = self?.backing else { return }
+            Task { if let mix = await Karaoke.mix(item, backing) { item.audioMix = mix } }
+        }
+        let long = song.duration > Karaoke.longest, sing = on && !long, backing = backing, length = song.duration
+        if on && long { p.notice = "This one is too long for karaoke." }
         work = Task { [weak self] in
             guard let mix = await Karaoke.mix(item, backing), !Task.isCancelled else { return }
+            item.audioMix = mix
+            guard sing else { return }
             let which = self?.maker ?? .model
             if self?.model == nil {
                 let made = await Task.detached(priority: .userInitiated) { Karaoke.make(which) }.value
@@ -157,7 +185,6 @@ final class Karaoke: ObservableObject {
             }
             guard let model = self?.model else { return }
             backing.start(length: length, step: model.step)
-            item.audioMix = mix
             var slow = 0
             while !Task.isCancelled {
                 let t = p.av.currentTime().seconds, now = t.isFinite ? t : 0

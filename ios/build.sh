@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.7.0</string><key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>1.8.0</string><key>CFBundleVersion</key><string>14</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>
@@ -46,6 +46,17 @@ echo '{"info":{"version":1,"author":"xcode"}}' > build/Assets.xcassets/Contents.
 echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"version":1,"author":"xcode"}}' > "$ICONS/Contents.json"
 xcrun actool build/Assets.xcassets --compile "$APP" --platform "$SDK" --minimum-deployment-target 16.0 --target-device iphone --target-device ipad --app-icon AppIcon --output-partial-info-plist build/icon.plist > /dev/null
 /usr/libexec/PlistBuddy -c "Merge build/icon.plist" "$APP/Info.plist"
+# The app's page in the Settings app
+mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>PreferenceSpecifiers</key><array>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Swear words</string><key>FooterText</key><string>Covers swears with a beep and stars them out in the lyrics. It needs an .lrc file next to the song. Most of those only say when a line starts, so now and then a word may slip through. "Extra careful" bleeps the whole line instead.</string></dict>
+<dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Bleep swears</string><key>Key</key><string>bleep</string><key>DefaultValue</key><false/></dict>
+<dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Extra careful</string><key>Key</key><string>bleep careful</string><key>DefaultValue</key><false/></dict>
+</array></dict></plist>
+P
+plutil -lint "$APP/Settings.bundle/Root.plist" > /dev/null
 cp "../lib/Cavern licence.md" "Karaoke model licence.md" "$APP/"
 bash get-model.sh; xcrun coremlcompiler compile model/karaoke.mlpackage "$APP" --platform iOS --deployment-target 16.0 > /dev/null; [ -d "$APP/karaoke.mlmodelc" ]
 # Signed for nobody in particular; the sideloading tool signs it again with your own Apple ID

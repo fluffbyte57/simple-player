@@ -62,6 +62,7 @@ private struct Face: View {
 struct ArtistPage: View {
     @EnvironmentObject var player: Player
     @ObservedObject private var marks = Marks.shared
+    @ObservedObject private var explicit = Explicit.shared
     let name: String
     @State private var artist: Artist?
     @State private var plays: [String: Int] = [:]
@@ -122,7 +123,7 @@ struct ArtistPage: View {
                 Button { player.start(s, from: from) } label: {
                     HStack(spacing: 12) {
                         Thumb(song: s, size: 44)
-                        VStack(alignment: .leading, spacing: 1) { Text(s.title).foregroundColor(s == player.current ? .accent : .primary); Text(s.album.isEmpty ? s.artist : s.album).font(.subheadline).foregroundColor(.secondary) }.lineLimit(1)
+                        VStack(alignment: .leading, spacing: 1) { Text(s.title).foregroundColor(s == player.current ? .accent : .primary); HStack(spacing: 5) { if explicit.has(s) { EMark() }; Text(s.album.isEmpty ? s.artist : s.album).font(.subheadline).foregroundColor(.secondary) } }.lineLimit(1)
                         Spacer(minLength: 8)
                         if marks.liked(s) { Image(systemName: "heart.fill").font(.caption).foregroundColor(Color(0xFF5A5F)).accessibilityLabel("Liked") }
                         Text(s.timeText).font(.caption).foregroundColor(.secondary)

@@ -25,7 +25,7 @@ struct Cat: View {
             let x = max(Cat.size.width / 2, min(w - Cat.size.width / 2, 14 + (w - 28) * part))
             TimelineView(.animation(minimumInterval: 1 / 30, paused: calm)) { now in
                 let t = now.date.timeIntervalSinceReferenceDate, up = now.date.timeIntervalSince(jumped)
-                Canvas { c, _ in Cat.draw(c, mood, t, beat, asleep: bed.on, sings: karaoke.on) }
+                Canvas { c, _ in Cat.draw(c, karaoke.bleeping(player.av.currentTime().seconds) && player.playing ? .shocked : mood, t, beat, asleep: bed.on, sings: karaoke.on) }
                     .offset(y: up < 0.45 && !calm ? -22 * sin(up / 0.45 * .pi) : 0)
             }
             .frame(width: Cat.size.width, height: Cat.size.height).contentShape(Rectangle())
@@ -83,6 +83,7 @@ struct Cat: View {
         let path = Playlist.short(s.id), plays = History.shared.all.filter { $0.path == path && $0.counts }.count, hour = Calendar.current.component(.hour, from: Date())
         var lines = ["I do all the mixing here.", "Yes, the headphones are real.", "Tap the cover. Trust me.", "I'd like to speak to the bassist.", "My tail is slightly off beat. It's called jazz.", "\(s.artist)? We met at a party once."]
         lines.append(plays == 0 ? "Ooh, a new one. I like it already." : plays < 5 ? "I remember this one." : plays < 20 ? "That's play number \(plays). No judgement." : "\(plays) plays. We live in this song now.")
+        if Clean.shared.on, Explicit.shared.has(s) { lines += ["Language!", "I'm just a cat, but even I know that word.", "Beep. You're welcome."] }
         if hour < 5 { lines += ["It's way past bedtime. One more song?", "Nothing good happens after midnight. Except this song."] }
         if s.atmos == true { lines += ["There's something behind you. I checked. It's a drum.", "Atmos. I can hear the ceiling."] } else if s.lossless { lines.append("Lossless. I can hear every whisker.") } else { lines.append("Not lossless, but I love you anyway.") }
         return lines.randomElement()!

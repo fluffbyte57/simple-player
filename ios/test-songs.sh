@@ -16,3 +16,6 @@ printf '[00:01.00]Paper boats are floating down the river\n[00:04.00]Folded out 
 # A drum twice a second, for the cat
 ffmpeg -v error -y -f lavfi -i "gradients=size=600x600:c0=0x0b3954:c1=0xff6663:x0=0:y0=0:x1=600:y1=600" -frames:v 1 /tmp/c.png
 ffmpeg -v error -y -f lavfi -i "aevalsrc='0.8*sin(2*PI*60*t)*exp(-14*mod(t,0.5))+0.05*sin(2*PI*523*t)':s=44100:d=40" -i /tmp/c.png -map 0:a -map 1:v -c:a alac -c:v png -disposition:v attached_pic -metadata title="Nine Lives" -metadata artist="The Placeholders" -metadata album="Ipsum" -metadata genre="Pop" "17 kick.m4a"
+# Two made-up songs with a swear in them, for the E and the bleep
+printf '[00:01.00]Somebody lost the signal again\n[00:04.00]This damn antenna is full of shit today\n[00:09.00]And nobody knows what to do\n[00:14.00]Turn it off, turn it on\n' > "12 signal.lrc"
+printf '[00:01.00]well shit\n[00:03.00]that is all\n' > "05 aac.lrc"
