@@ -47,7 +47,7 @@ struct PinGrid<Choices: View>: View {
     let play: (Song) -> Void
     @ViewBuilder let choices: (Song) -> Choices
     #if os(macOS)
-    private let least = 72.0, most = 112.0          // always one row
+    private let least = 56.0, most = 112.0          // six fit in one row, even in a small window
     #else
     private let least = 98.0, most = 180.0
     #endif
