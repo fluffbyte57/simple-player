@@ -10,12 +10,14 @@ import SwiftUI
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.artist)
 struct ArtistEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = ArtistQuery()
     let id: String
     var name: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", subtitle: "Artist") }
     init(_ n: String) { id = Found.artist(n).key; name = n }
-    struct Query: EntityQuery {
+    struct ArtistQuery: EntityStringQuery {
+        @MainActor func entities(matching text: String) async throws -> [ArtistEntity] { await Player.shared.wake(); return await Finder.shared.find("artist " + text, .shared).compactMap { if case .artist(let n) = $0.found { return ArtistEntity(n) }; return nil } }
+        @MainActor func suggestedEntities() async throws -> [ArtistEntity] { await Player.shared.wake(); return Artist.all(Player.shared.library).prefix(100).map { ArtistEntity($0.name) } }
         @MainActor func entities(for ids: [String]) async throws -> [ArtistEntity] { await Player.shared.wake(); return ids.compactMap { if case .artist(let n)? = Found.from($0, .shared) { return ArtistEntity(n) }; return nil } }
     }
 }
@@ -23,7 +25,7 @@ struct ArtistEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.album)
 struct AlbumEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = AlbumQuery()
     let id: String
     var title: String
     var artistName: String
@@ -31,7 +33,9 @@ struct AlbumEntity {
     var universalProductCode: String?
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)", subtitle: "\(artistName)") }
     init(_ t: String, _ a: String) { id = Found.album(t, a).key; title = t; artistName = a; artists = [ArtistEntity(a)] }
-    struct Query: EntityQuery {
+    struct AlbumQuery: EntityStringQuery {
+        @MainActor func entities(matching text: String) async throws -> [AlbumEntity] { await Player.shared.wake(); return await Finder.shared.find("album " + text, .shared).compactMap { if case .album(let t, let a) = $0.found { return AlbumEntity(t, a) }; return nil } }
+        @MainActor func suggestedEntities() async throws -> [AlbumEntity] { [] }
         @MainActor func entities(for ids: [String]) async throws -> [AlbumEntity] { await Player.shared.wake(); return ids.compactMap { if case .album(let t, let a)? = Found.from($0, .shared) { return AlbumEntity(t, a) }; return nil } }
     }
 }
@@ -39,7 +43,7 @@ struct AlbumEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.song)
 struct SongEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = SongQuery()
     let id: String
     var title: String
     var artistName: String
@@ -55,7 +59,9 @@ struct SongEntity {
         let who = Artist.first(s, Player.shared.library)
         artists = [ArtistEntity(who)]; album = s.album.isEmpty ? nil : AlbumEntity(s.album, who); composers = []
     }
-    struct Query: EntityQuery {
+    struct SongQuery: EntityStringQuery {
+        @MainActor func entities(matching text: String) async throws -> [SongEntity] { await Player.shared.wake(); return await Finder.shared.find(text, .shared).compactMap { if case .song(let s) = $0.found { return SongEntity(s) }; return nil } }
+        @MainActor func suggestedEntities() async throws -> [SongEntity] { await Player.shared.wake(); return Found.smart(.mostPlayed).songs(.shared).map(SongEntity.init) }
         @MainActor func entities(for ids: [String]) async throws -> [SongEntity] { await Player.shared.wake(); return ids.compactMap { if case .song(let s)? = Found.from($0, .shared) { return SongEntity(s) }; return nil } }
     }
 }
@@ -67,7 +73,7 @@ enum PlaylistOwner { case person(IntentPerson), name(String) }
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.playlist)
 struct PlaylistEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = PlaylistQuery()
     let id: String
     var title: String
     var owner: PlaylistOwner?
@@ -75,7 +81,7 @@ struct PlaylistEntity {
     var curatedForMe: Bool?
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)", subtitle: "Playlist") }
     init(_ f: Found) { id = f.key; title = f.name; if case .list = f { createdByMe = true; curatedForMe = false } else { createdByMe = false; curatedForMe = true } }
-    struct Query: EntityStringQuery {
+    struct PlaylistQuery: EntityStringQuery {
         @MainActor func entities(for ids: [String]) async throws -> [PlaylistEntity] { await Player.shared.wake(); return ids.compactMap { Found.from($0, .shared).map(PlaylistEntity.init) } }
         @MainActor func entities(matching text: String) async throws -> [PlaylistEntity] { await Player.shared.wake(); return await Finder.shared.find("playlist " + text, .shared).map { PlaylistEntity($0.found) } }
         @MainActor func suggestedEntities() async throws -> [PlaylistEntity] { Player.shared.playlists.map { PlaylistEntity(.list($0.name)) } }
@@ -137,10 +143,14 @@ enum QueueInsertionLocation: String {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.warmupAudioQueueResult)
 struct WarmupAudioQueueResult {
-    static let defaultQuery = Query()
+    static let defaultQuery = WarmupQuery()
     let id: String
     var displayRepresentation: DisplayRepresentation { "Music" }
-    struct Query: EntityQuery { func entities(for ids: [String]) async throws -> [WarmupAudioQueueResult] { [] } }
+    struct WarmupQuery: EntityStringQuery {
+        func entities(for ids: [String]) async throws -> [WarmupAudioQueueResult] { [] }
+        func entities(matching text: String) async throws -> [WarmupAudioQueueResult] { [] }
+        func suggestedEntities() async throws -> [WarmupAudioQueueResult] { [] }
+    }
 }
 
 @available(iOS 27.0, *)

@@ -5,6 +5,7 @@ on:
     tags: [ios-v*]
     paths: [ios/**, mac/Sources/**, mac/test-sounds.sh, src/**, lib/**, .github/workflows/ios.yml]
   workflow_dispatch:
+    inputs: { parts: { description: "Which tests, as a list", default: '["looks","rest","fresh"]' } }
 permissions: { contents: read }
 concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
 jobs:
@@ -34,7 +35,7 @@ jobs:
   test:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     # Not on the Intel Macs: ffmpeg has to be built from source there, which takes half an hour
-    strategy: { fail-fast: false, matrix: { part: [looks, rest, fresh], mac: [macos-latest], include: [{ part: fresh, mac: xcode-27 }] } }
+    strategy: { fail-fast: false, matrix: { part: "${{ fromJSON(inputs.parts || '[\"looks\",\"rest\",\"fresh\"]') }}", mac: [macos-latest], include: [{ part: fresh, mac: xcode-27 }] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
