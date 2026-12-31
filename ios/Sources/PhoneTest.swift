@@ -153,7 +153,13 @@ enum PhoneTest {
             NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1)
             // Paused at a set moment, so every picture shows the same
             for (name, t) in [("d-words", 9.3), ("e-dots", 17.5)] { p.av.pause(); p.seek(t - 1.5); await wait(0.5); p.toggle(); await wait(1.5); p.av.pause(); await wait(1.2); say("\(name) at \(String(format: "%.2f", p.av.currentTime().seconds)), line \(p.lyricIndex)"); await shot(name) }
-            p.toggle(); let pace = Pace(); p.seek(1); await wait(5); let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
+            // Lyrics may only move up and down
+            func sideways(_ v: UIView) -> CGFloat { ((v as? UIScrollView).map { [abs($0.contentOffset.x + $0.adjustedContentInset.left)] } ?? []).max().map { max($0, v.subviews.map(sideways).max() ?? 0) } ?? v.subviews.map(sideways).max() ?? 0 }
+            var slid: CGFloat = 0
+            p.toggle(); let pace = Pace(); p.seek(1)
+            for _ in 0..<100 { await wait(0.1); for w in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows) { slid = max(slid, sideways(w)) } }
+            check(slid < 0.5, "lyrics don't slide sideways: \(String(format: "%.1f", slid)) points, line \(p.lyricIndex)")
+            let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
             p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover"); NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
         }
 
