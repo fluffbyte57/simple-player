@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.3.0</string><key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.4.0</string><key>CFBundleVersion</key><string>5</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>
@@ -38,7 +38,7 @@ plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.gi
 
 SHARED=../mac/Sources/SimplePlayer
 xcrun -sdk "$SDK" swiftc -target "$TARGET" -swift-version 5 -parse-as-library -module-name SimplePlayer "${FLAGS[@]}" \
-  Sources/*.swift "$SHARED"/{Platform,Song,Library,Helper,Lyrics,LyricsView,Playlists,Player,HeadModel,IconShapes,RoomView}.swift \
+  Sources/*.swift "$SHARED"/{Platform,Song,Library,Helper,Lyrics,Playlists,Player,HeadModel,IconShapes,RoomView}.swift \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks -o "$APP/SimplePlayer"
 # The icon, as an asset catalog like any App Store app has
 ICONS=build/Assets.xcassets/AppIcon.appiconset; mkdir -p "$ICONS"; swift icon.swift "$ICONS/icon.png"

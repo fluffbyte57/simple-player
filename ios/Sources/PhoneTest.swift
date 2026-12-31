@@ -14,7 +14,7 @@ final class Pace: NSObject {
 
 @MainActor
 enum PhoneTest {
-    static let openPlayer = Notification.Name("test.open"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide")
+    static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide")
     nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
     // Asks the build machine for a screenshot and waits until it has been taken
@@ -130,13 +130,31 @@ enum PhoneTest {
         for (i, slide) in story.slides.enumerated() { if let c = ReplayCard.picture(story, slide, art), Int(c.size.width * c.scale) == 1080 { good += 1; try? c.pngData()?.write(to: out.appendingPathComponent("card-\(i + 1)-\(slide.rawValue).png")) } }
         check(good == story.slides.count, "\(good) share pictures made")
 
+        // Word timing: worked out from the lines, or read from the file
+        let guess = Lyrics.parse("[00:01.00]one two three\n[00:03.00]four five sixes\n[00:05.00]seven eight\n[00:20.00]nine ten eleven")!
+        check(guess.allSatisfy { $0.words.count == $0.text.split(separator: " ").count && abs($0.words[0].start - $0.time!) < 0.001 && zip($0.words, $0.words.dropFirst()).allSatisfy { $0.end <= $1.start + 0.001 } } && guess[0].words.last!.end <= 3 && guess[2].words.last!.end < 8, "words get their time from the lines: \(guess.map { String(format: "%.1f-%.1f", $0.words[0].start, $0.words.last!.end) })")
+        let exact = Lyrics.parse("[00:01.00]<00:01.00>one <00:01.50>two<00:01.80>fold <00:02.50>three<00:02.90>\n[00:05.00]four")!
+        check(exact[0].text == "one twofold three" && exact[0].words == [.init(text: "one", start: 1, end: 1.5), .init(text: "twofold", start: 1.5, end: 2.5), .init(text: "three", start: 2.5, end: 2.9)], "exact word times are used: \(exact[0].words)")
+        check(Lyrics.parse("[00:01.00]きょうは good 日\n[00:04.00]x")![0].words.map(\.text) == ["きょ", "う", "は\u{00A0}", "good\u{00A0}", "日\u{00A0}"], "lines without spaces are split by character")
+        if let sing = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }) {
+            p.start(sing, from: songs); await wait(1); NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
+            NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1)
+            // Paused at a set moment, so every picture shows the same
+            for (name, t) in [("d-words", 9.3), ("e-dots", 17.5)] { p.av.pause(); p.seek(t - 1.5); await wait(0.5); p.toggle(); await wait(1.5); p.av.pause(); await wait(1.2); say("\(name) at \(String(format: "%.2f", p.av.currentTime().seconds)), line \(p.lyricIndex)"); await shot(name) }
+            p.toggle(); let pace = Pace(); p.seek(1); await wait(5); let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
+            p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover"); NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
+        }
+
         let marks = Marks.shared, covered = songs.filter { $0.url.lastPathComponent.hasPrefix("1") }
         marks.pin(covered[2], true); marks.pin(covered[5], true)
         check(marks.sort(songs).pinned == [covered[5], covered[2]] && marks.sort(songs).rest.count == songs.count - 2 && Marks().pinned(covered[2]), "pins go on top, newest first, and are remembered")
         let mix = p.create("Night drive", covered), run = p.create("Morning run", [songs[0]]), rock = p.create("Rock", Array(covered.prefix(1)))
         marks.set(.init(symbol: "figure.run", color: Marks.colors[3]), for: run); marks.set(.init(symbol: "guitars.fill", color: Marks.colors[0]), for: rock)
         check(Marks().icon(run)?.symbol == "figure.run" && marks.icon(mix) == nil && Marks.symbols.allSatisfy { UIImage(systemName: $0) != nil }, "playlist icons are remembered, and all \(Marks.symbols.count) symbols exist")
-        await shot("b-pins"); NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
+        let extra = covered.filter { !marks.pinned($0) } + [songs[0], songs[1], songs[2]]
+        for s in extra { p.togglePin(s) }
+        check(marks.sort(songs).pinned.count == Marks.most && p.notice != nil, "six pins at most: \(marks.sort(songs).pinned.count)"); p.notice = nil
+        await wait(2); await shot("b-pins"); for s in extra { marks.pin(s, false) } NotificationCenter.default.post(name: tab, object: 1); await wait(1); await shot("c-playlists")
         for l in [mix, run, rock] { marks.set(nil, for: l); p.delete(l) }; marks.pin(covered[2], false); marks.pin(covered[5], false)
         NotificationCenter.default.post(name: tab, object: 2); await wait(1); await shot("8-replay")
         NotificationCenter.default.post(name: PhoneTest.story, object: story); await wait(2.5)

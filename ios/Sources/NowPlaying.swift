@@ -17,6 +17,7 @@ struct NowPlaying: View {
         GeometryReader { geo in
             let wide = geo.size.width > geo.size.height
             let layout = wide ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 18))
+            let words = now == .lyrics && !wide              // the words get most of the screen
             VStack(spacing: 10) {
                 HStack {
                     GlassButton(icon: "chevron.down", name: "Close player", size: 18, room: 44) { dismiss() }
@@ -25,15 +26,25 @@ struct NowPlaying: View {
                     Spacer()
                     RouteButton().frame(width: 44, height: 44).glass(Circle())
                 }
+                if words {
+                    HStack(spacing: 14) {
+                        Cover(corner: 9).frame(width: 60, height: 60)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(player.current?.title ?? "").font(.headline)
+                            Text(player.problem ?? player.current?.artist ?? "").foregroundColor(player.problem == nil ? .secondary : .accent)
+                        }.lineLimit(1)
+                        Spacer(minLength: 0)
+                    }.padding(.top, 4)
+                }
                 layout {
                     Group {
                         switch now {
                         case .cover: Cover(corner: 12).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        case .lyrics: LyricsView(size: 22)
+                        case .lyrics: SingAlong(size: max(26, min(40, geo.size.width * (wide ? 0.034 : 0.079))))
                         case .room: RoomView(model: player.room, fancy: false).onAppear { player.roomShown = true }.onDisappear { if !fancy { player.roomShown = false } }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    controls.frame(maxWidth: wide ? geo.size.width * 0.46 : .infinity)
+                    controls(words).frame(maxWidth: wide ? geo.size.width * 0.46 : .infinity)
                 }
             }.padding(.horizontal, 20).padding(.bottom, 14)
         }
@@ -46,19 +57,19 @@ struct NowPlaying: View {
         #endif
     }
 
-    private var controls: some View {
+    private func controls(_ words: Bool) -> some View {
         VStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
+            if !words { VStack(alignment: .leading, spacing: 4) {
                 Text(player.current?.title ?? "").font(.title2.weight(.semibold)).lineLimit(2)
                 Text(player.problem ?? player.current.map { $0.album.isEmpty ? $0.artist : "\($0.artist)  ·  \($0.album)" } ?? "").foregroundColor(player.problem == nil ? .secondary : .accent).lineLimit(2)
                 if let s = player.current {
                     HStack(spacing: 6) { chip(s.lossless ? s.losslessText : s.unreadable ? "Lossless: unknown" : "Not lossless", s.lossless); if s.atmos == true { chip("Dolby Atmos", true) } }.padding(.top, 4)
                     Text(s.fullQualityText).font(.caption).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxWidth: .infinity, alignment: .leading) }
             VStack(spacing: 2) {
                 Slider(value: $player.position, in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }.accessibilityLabel("Position in song")
-                HStack { Text(Song.time(player.position)); Spacer(); Text(Song.time(player.length)) }.font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                HStack { Text(Song.time(player.position)); Spacer(); if words, let s = player.current { Text(s.atmos == true ? "Dolby Atmos" : s.losslessText); Spacer() }; Text(Song.time(player.length)) }.font(.caption.monospacedDigit()).foregroundColor(.secondary)
             }
             HStack {
                 GlassButton(icon: "shuffle", name: player.shuffle ? "Shuffle: on" : "Shuffle: off", size: 17, room: 46, color: player.shuffle ? .accent : .secondary) { player.shuffle.toggle() }

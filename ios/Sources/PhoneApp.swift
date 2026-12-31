@@ -37,6 +37,7 @@ struct RootView: View {
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.openPlayer)) { _ in open = true }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.closePlayer)) { _ in open = false }
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.tab)) { n in tabNumber = n.object as? Int ?? 0 }
         #endif
     }

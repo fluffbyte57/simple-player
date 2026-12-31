@@ -1,11 +1,14 @@
-**Pins and playlist icons.** For iOS 16 or later. Install this over the app you have: your music, playlists and listening history stay.
+**Big pins and sing-along lyrics.** For iOS 16 or later. Install this over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.3.0**
-- **Pin songs to the top:** swipe a song to the left, or hold it and choose **Pin to top**. The newest pin comes first.
-- **Playlist icons:** every playlist shows a mosaic of its covers. Hold a playlist and choose **Change icon** to pick a symbol and a color instead.
-- Moving lock screen art is ready sooner after a song starts.
+**New in 1.4.0**
+- **Pinned songs are big covers** at the top of Songs, up to six. Tap one to play it, hold it for the menu.
+- **Lyrics you can sing along with:** big bold words that start out grey and turn white as they're sung, with a little lift. Other lines are blurred, and tapping a line jumps to it.
+- **Three dots** fill up during breaks of more than 5 seconds.
+- The lyrics page gives most of the screen to the words.
 
-**From 1.2.0:** a smoother visualizer, Liquid Glass buttons, fade out between songs (**...** in the player), and lyrics that open at the line being sung.
+Most `.lrc` files only have a time for each line, so the app works out the words from the pace of the song. That's close, not perfect. If a file has a time for each word (`<00:12.34>`), the app uses those.
+
+**From 1.3.0:** playlist icons. **From 1.2.0:** a smoother visualizer, Liquid Glass buttons and fade out between songs (**...** in the player).
 
 **Install it from your computer** (a free Apple ID is enough)
 1. Download `SimplePlayer.ipa` below.

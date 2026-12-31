@@ -28,8 +28,10 @@ struct SongList: View {
     var body: some View {
         // Pins go on top in Songs; a playlist keeps the order you gave it
         let sorted = list == nil ? marks.sort(songs) : ([], songs), shown = sorted.0 + sorted.1
+        let big = search.isEmpty ? Array(sorted.0.prefix(Marks.most)) : []
         List {
-            ForEach(shown) { s in
+            if !big.isEmpty { PinGrid(songs: big, play: { player.start($0, from: shown) }) { menu($0) }.listRowBackground(Color.clear).listRowSeparator(.hidden) }
+            ForEach(Array(shown.dropFirst(big.count))) { s in
                 Button { player.start(s, from: shown) } label: { row(s) }.listRowBackground(Color.clear)
                     .contextMenu { menu(s) }
                     .swipeActions(edge: .leading) {
@@ -37,7 +39,7 @@ struct SongList: View {
                         Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }.tint(.orange)
                     }
                     .swipeActions(edge: .trailing) {
-                        if list == nil { Button { withAnimation { marks.pin(s, !marks.pinned(s)) } } label: { Label(marks.pinned(s) ? "Unpin" : "Pin", systemImage: marks.pinned(s) ? "pin.slash.fill" : "pin.fill") }.tint(.accent) }
+                        if list == nil { Button { player.togglePin(s) } label: { Label(marks.pinned(s) ? "Unpin" : "Pin", systemImage: marks.pinned(s) ? "pin.slash.fill" : "pin.fill") }.tint(.accent) }
                         if let live { Button("Remove") { player.update(live) { $0.songs.removeAll { $0 == s.id } } }.tint(.red) }
                     }
             }
@@ -98,7 +100,7 @@ struct SongList: View {
         Section(s.fullQualityText) {
             Button { player.playNext([s]) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
             Button { player.playLast([s]) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }
-            Button { withAnimation { marks.pin(s, !marks.pinned(s)) } } label: { Label(marks.pinned(s) ? "Unpin" : "Pin to top", systemImage: marks.pinned(s) ? "pin.slash" : "pin") }
+            Button { player.togglePin(s) } label: { Label(marks.pinned(s) ? "Unpin" : "Pin to top", systemImage: marks.pinned(s) ? "pin.slash" : "pin") }
             Menu("Add to playlist") {
                 ForEach(player.playlists.filter { $0.id != list?.id }) { p in Button(p.name) { player.add([s], to: p) } }
                 Button("New playlist...") { naming = s }

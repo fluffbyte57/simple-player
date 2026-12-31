@@ -12,8 +12,8 @@ actor Covers {
         return f
     }()
 
-    func small(_ song: Song) async -> UIImage? {
-        let key = Covers.key(song)
+    func small(_ song: Song, large: Bool = false) async -> UIImage? {
+        let key = Covers.key(song) + (large ? "-large" : "")
         if let i = memory.object(forKey: key as NSString) { return i }
         if none.contains(key) { return nil }
         let file = folder.appendingPathComponent(key + ".jpg")
@@ -21,7 +21,7 @@ actor Covers {
         if busy >= 3 { await withCheckedContinuation { waiting.append($0) } } else { busy += 1 }
         defer { if waiting.isEmpty { busy -= 1 } else { waiting.removeFirst().resume() } }
         guard !Task.isCancelled else { return nil }
-        guard let big = await Library.cover(song.url), let i = await big.byPreparingThumbnail(ofSize: CGSize(width: 180, height: 180)) else { none.insert(key); return nil }
+        guard let big = await Library.cover(song.url), let i = await big.byPreparingThumbnail(ofSize: CGSize(width: large ? 480 : 180, height: large ? 480 : 180)) else { none.insert(key); return nil }
         try? i.jpegData(compressionQuality: 0.85)?.write(to: file)
         memory.setObject(i, forKey: key as NSString)
         return i
@@ -46,7 +46,7 @@ struct Thumb: View {
             if let picture { Image(uiImage: picture).resizable().aspectRatio(contentMode: .fill) } else { Image(systemName: "music.note").font(.system(size: size * 0.36)).foregroundColor(.secondary) }
         }
         .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: corner ?? size * 0.13)).accessibilityHidden(true)
-        .task(id: song.id) { picture = await Covers.shared.small(song) }
+        .task(id: song.id) { picture = await Covers.shared.small(song, large: size > 80) }
     }
 }
 

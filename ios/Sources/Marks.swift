@@ -12,6 +12,7 @@ final class Marks: ObservableObject {
     init() { if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) { _saved = Published(initialValue: s) } }
 
     private func short(_ s: Song) -> String { s.id.replacingOccurrences(of: Playlist.music.path + "/", with: "") }     // the app's folder moves with every update
+    static let most = 6
     func pinned(_ s: Song) -> Bool { saved.pins.contains(short(s)) }
     func pin(_ s: Song, _ on: Bool) { saved.pins.removeAll { $0 == short(s) }; if on { saved.pins.insert(short(s), at: 0) } }
 
@@ -29,6 +30,36 @@ final class Marks: ObservableObject {
     static let symbols = ["heart.fill", "star.fill", "flame.fill", "bolt.fill", "moon.stars.fill", "sun.max.fill", "cloud.rain.fill", "leaf.fill", "car.fill", "airplane", "figure.run", "dumbbell.fill",
                           "gamecontroller.fill", "book.fill", "cup.and.saucer.fill", "party.popper.fill", "guitars.fill", "pianokeys", "headphones", "mic.fill", "music.note", "waveform", "sparkles", "crown.fill"]
     static let colors = [0xE5484D, 0xF2784B, 0xEDB24C, 0x46A758, 0x2EB5A8, 0x3E8EF7, 0x7C66DC, 0xD6409F, 0x7D8596]
+}
+
+extension Player {
+    func togglePin(_ s: Song) {
+        let marks = Marks.shared
+        if !marks.pinned(s) && marks.sort(Array(library.values)).pinned.count >= Marks.most { notice = "You can pin up to \(Marks.most) songs. Unpin one first."; return }
+        withAnimation { marks.pin(s, !marks.pinned(s)) }
+    }
+}
+
+// The pinned songs as big covers. Tap to play, hold for the menu.
+struct PinGrid<Choices: View>: View {
+    @EnvironmentObject var player: Player
+    let songs: [Song]
+    let play: (Song) -> Void
+    @ViewBuilder let choices: (Song) -> Choices
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 180), spacing: 12, alignment: .top)], spacing: 16) {
+            ForEach(songs) { s in
+                Menu { choices(s) } label: {
+                    VStack(spacing: 6) {
+                        Color.clear.aspectRatio(1, contentMode: .fit).overlay { GeometryReader { g in Thumb(song: s, size: g.size.width, corner: 12) } }
+                        Text(s.title).font(.subheadline.weight(.semibold)).foregroundColor(s == player.current ? .accent : .primary).lineLimit(1)
+                    }.contentShape(Rectangle())
+                } primaryAction: { play(s) }
+                    .menuStyle(.button).buttonStyle(.plain).accessibilityLabel("\(s.title), \(s.artist), pinned")
+            }
+        }.padding(.vertical, 6)
+    }
 }
 
 // A playlist's picture: the chosen symbol, or a mosaic of its first covers.
