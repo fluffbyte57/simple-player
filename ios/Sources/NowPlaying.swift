@@ -60,7 +60,7 @@ struct NowPlaying: View {
                     Group {
                         switch now {
                         case .cover: Record().frame(maxWidth: .infinity, maxHeight: .infinity)
-                        case .lyrics: SingAlong(size: max(26, min(40, geo.size.width * (wide ? 0.034 : 0.079))), held: share)
+                        case .lyrics: SingAlong(size: max(26, min(40, geo.size.width * (wide ? 0.034 : 0.079))), held: share).staysOn("lyrics")
                         case .room: RoomView(model: player.room, fancy: false).onAppear { player.roomShown = true }.onDisappear { if !fancy { player.roomShown = false } }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -192,8 +192,8 @@ struct PhoneFancy: View {
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touched = Date(); if !buttons { withAnimation { buttons = true } } })
         .onReceive(clock) { _ in if buttons && Date().timeIntervalSince(touched) > 3 { withAnimation(.easeIn(duration: 0.5)) { buttons = false } } }
         .statusBarHidden(!buttons).persistentSystemOverlays(buttons ? .automatic : .hidden)
-        .onAppear { player.roomShown = true; UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { player.roomShown = keepRoom; UIApplication.shared.isIdleTimerDisabled = false }
+        .onAppear { player.roomShown = true }.staysOn("room")
+        .onDisappear { player.roomShown = keepRoom }
     }
 
     private var line: String {

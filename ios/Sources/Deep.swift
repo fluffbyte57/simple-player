@@ -95,7 +95,7 @@ enum Deep {
 
     static func layers(_ color: CGImage, _ depth: [Float], width w: Int = side, height h: Int = side) -> Layers {
         // Things in front get a slightly wider outline, so their edge isn't left behind
-        let near = spread(depth, w, h, 2, near: true), far = spread(near, w, h, 34, near: false), px = bytes(color, w, h)
+        let near = spread(depth, w, h, 2, near: true), far = spread(near, w, h, 48, near: false), px = bytes(color, w, h)
         // What's in front is cut out. Far pixels count most when the holes are filled.
         var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
         for i in 0..<w * h {
@@ -222,12 +222,12 @@ enum Deep {
 
 final class Space {
     static let shared = Space()
-    static let zoom: Float = 1.07                           // a little closer, so the border never shows
+    static let zoom: Float = 1.1                            // a little closer, so the border never shows
     let device: MTLDevice, queue: MTLCommandQueue, pipe: MTLRenderPipelineState, lockPipe: MTLRenderPipelineState
     private var textures: CVMetalTextureCache?
 
     struct Scene { let color: MTLTexture, depth: MTLTexture, plate: MTLTexture }
-    private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float }
+    private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float, push: Float }
 
     private init?() {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let l = try? d.makeLibrary(source: Space.code, options: nil) else { return nil }
@@ -245,12 +245,13 @@ final class Space {
     #include <metal_stdlib>
     using namespace metal;
     struct Dot { float4 at [[position]]; float2 uv; };
-    struct Look { float2 shift; float zoom; float focus; };
+    struct Look { float2 shift; float zoom; float focus; float push; };
     vertex Dot corner(uint i [[vertex_id]]) { float2 p = float2((i << 1) & 2, i & 2); Dot d; d.at = float4(p * 2 - 1, 0, 1); d.uv = float2(p.x, 1 - p.y); return d; }
-    float3 see(float2 at, float2 shift, float zoom, float focus, texture2d<float> color, texture2d<float> depth, texture2d<float> plate) {
+    float3 see(float2 at, float2 shift, float zoom, float focus, float push, texture2d<float> color, texture2d<float> depth, texture2d<float> plate) {
         constexpr sampler s(filter::linear, address::mirrored_repeat);
         float2 uv = (at - 0.5) / zoom + 0.5;
-        const int steps = 28;
+        shift += (uv - 0.5) * push;                             // closer: near things grow more than far ones
+        const int steps = 40;
         float last = 1, lastGap = 0, level = 1, d = 0;
         for (int i = 0; i <= steps; i++) {
             level = 1 - float(i) / steps;
@@ -266,11 +267,11 @@ final class Space {
         return mix(front, back, smoothstep(0.07, 0.16, over));
     }
     fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]]) {
-        return float4(see(in.uv, l.shift, l.zoom, l.focus, color, depth, plate), 1);
+        return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, color, depth, plate), 1);
     }
 
     // The whole lock screen at once. Counted from the bottom, like the drawing in LockArt that it has to match.
-    struct Lock { float2 shift; float2 size; float zoom; float focus; float turn; float box; uint wide; };
+    struct Lock { float2 shift; float2 size; float zoom; float focus; float turn; float box; uint wide; float push; };
     float steps5(float v, float4 at, float4 a, float b) {        // five values over the height: at 0, at.x, at.y, at.z and 1
         if (v < at.x) return mix(a.x, a.y, v / at.x);
         if (v < at.y) return mix(a.y, a.z, (v - at.x) / (at.y - at.x));
@@ -280,7 +281,7 @@ final class Space {
     float fade(float x) { x = min(x, 1 - x); return x < 0.05 ? 0.35 * x / 0.05 : x < 0.12 ? mix(0.35, 0.8, (x - 0.05) / 0.07) : x < 0.2 ? mix(0.8, 1.0, (x - 0.12) / 0.08) : 1; }
     fragment float4 lockscreen(Dot in [[stage_in]], constant Lock &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> soft [[texture(3)]]) {
         float w = l.size.x, h = l.size.y, v = 1 - in.uv.y, a = l.turn;
-        if (l.wide) return float4(see(in.uv, l.shift, l.zoom, l.focus, color, depth, plate) * (1 - steps5(v, float4(0.22, 0.5, 0.78, 0), float4(0.5, 0.1, 0, 0.06), 0.34)), 1);
+        if (l.wide) return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, color, depth, plate) * (1 - steps5(v, float4(0.22, 0.5, 0.78, 0), float4(0.5, 0.1, 0, 0.06), 0.34)), 1);
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         float2 p = float2(in.uv.x * w, v * h), c = p - float2(w / 2 + sin(a) * w * 0.06, h / 2 + cos(a) * h * 0.05);
         float r = sin(a) * 0.16, side = h * (1.42 + 0.06 * cos(a));
@@ -288,7 +289,7 @@ final class Space {
         float3 out = soft.sample(s, float2(q.x + 0.5, 0.5 - q.y)).rgb * (1 - steps5(v, float4(0.25, 0.5, 0.75, 0), float4(0.55, 0.12, 0, 0.1), 0.42));
         float size = l.box * (1 + 0.018 * sin(a));
         float2 b = (p - float2((w - size) / 2, (h - size) / 2 + h * 0.02)) / size;
-        if (all(b > 0) && all(b < 1)) out = mix(out, see(float2(b.x, 1 - b.y), l.shift, l.zoom, l.focus, color, depth, plate), fade(b.x) * fade(b.y));
+        if (all(b > 0) && all(b < 1)) out = mix(out, see(float2(b.x, 1 - b.y), l.shift, l.zoom, l.focus, l.push, color, depth, plate), fade(b.x) * fade(b.y));
         return float4(out, 1);
     }
     """
@@ -302,39 +303,40 @@ final class Space {
         guard let c = texture(Deep.bytes(l.color, l.color.width, l.color.height), l.color.width, l.color.height, .rgba8Unorm, 4), let d = texture(l.depth, l.width, l.height, .r8Unorm, 1), let p = texture(l.plate, l.width, l.height, .rgba8Unorm, 4) else { return nil }
         return Scene(color: c, depth: d, plate: p)
     }
-    func draw(_ s: Scene, _ shift: SIMD2<Float>, _ pass: MTLRenderPassDescriptor, _ b: MTLCommandBuffer) {
+    func draw(_ s: Scene, _ shift: SIMD2<Float>, push: Float = 0, _ pass: MTLRenderPassDescriptor, _ b: MTLCommandBuffer) {
         guard let e = b.makeRenderCommandEncoder(descriptor: pass) else { return }
-        var l = Look(shift: shift, zoom: Space.zoom, focus: 0.4)
+        var l = Look(shift: shift, zoom: Space.zoom, focus: 0.4, push: push)
         e.setRenderPipelineState(pipe); e.setFragmentBytes(&l, length: MemoryLayout<Look>.stride, index: 0)
         e.setFragmentTexture(s.color, index: 0); e.setFragmentTexture(s.depth, index: 1); e.setFragmentTexture(s.plate, index: 2)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
     }
     // A frame of the lock screen's video, drawn right where the video is made
-    private struct Lock { var shift: SIMD2<Float>, size: SIMD2<Float>, zoom: Float, focus: Float, turn: Float, box: Float, wide: UInt32 }
+    private struct Lock { var shift: SIMD2<Float>, size: SIMD2<Float>, zoom: Float, focus: Float, turn: Float, box: Float, wide: UInt32, push: Float }
     func small(_ c: CGImage) -> MTLTexture? { texture(Deep.bytes(c, c.width, c.height), c.width, c.height, .rgba8Unorm, 4) }
     func lockScreen(_ s: Scene, soft: MTLTexture?, box: Int, _ t: Double, into p: CVPixelBuffer) -> Bool {
         let w = CVPixelBufferGetWidth(p), h = CVPixelBufferGetHeight(p); var m: CVMetalTexture?
         guard let textures, CVMetalTextureCacheCreateTextureFromImage(nil, textures, p, nil, .bgra8Unorm, w, h, 0, &m) == kCVReturnSuccess, let m, let x = CVMetalTextureGetTexture(m), let b = queue.makeCommandBuffer() else { return false }
         let d = MTLRenderPassDescriptor(); d.colorAttachments[0].texture = x; d.colorAttachments[0].loadAction = .dontCare; d.colorAttachments[0].storeAction = .store
         guard let e = b.makeRenderCommandEncoder(descriptor: d) else { return false }
-        var l = Lock(shift: Space.path(t), size: SIMD2(Float(w), Float(h)), zoom: Space.zoom, focus: 0.4, turn: Float(t * 2 * .pi), box: Float(box), wide: soft == nil ? 1 : 0)
+        var l = Lock(shift: Space.path(t), size: SIMD2(Float(w), Float(h)), zoom: Space.zoom, focus: 0.4, turn: Float(t * 2 * .pi), box: Float(box), wide: soft == nil ? 1 : 0, push: Space.push(t))
         e.setRenderPipelineState(lockPipe); e.setFragmentBytes(&l, length: MemoryLayout<Lock>.stride, index: 0)
         for (i, t) in [s.color, s.depth, s.plate, soft ?? s.plate].enumerated() { e.setFragmentTexture(t, index: i) }
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding(); b.commit(); b.waitUntilCompleted()
         return b.status == .completed
     }
     // One picture, for the self test and for when the short way doesn't work
-    func picture(_ s: Scene, _ shift: SIMD2<Float>, _ w: Int, _ h: Int) -> CGImage? {
+    func picture(_ s: Scene, _ shift: SIMD2<Float>, push: Float = 0, _ w: Int, _ h: Int) -> CGImage? {
         let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false); t.usage = .renderTarget; t.storageMode = .shared
         guard let x = device.makeTexture(descriptor: t), let b = queue.makeCommandBuffer() else { return nil }
         let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = x; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
-        draw(s, shift, p, b); b.commit(); b.waitUntilCompleted()
+        draw(s, shift, push: push, p, b); b.commit(); b.waitUntilCompleted()
         guard b.status == .completed else { return nil }
         var d = Data(count: w * h * 4); d.withUnsafeMutableBytes { x.getBytes($0.baseAddress!, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0) }
         return CGDataProvider(data: d as CFData).flatMap { CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
     }
     // A loop that begins and ends in the middle
-    static func path(_ t: Double, _ far: Double = 0.045) -> SIMD2<Float> { SIMD2(Float(sin(t * 2 * .pi) * far), Float(sin(t * 4 * .pi) * far * 0.3)) }
+    static func path(_ t: Double, _ far: Double = 0.075) -> SIMD2<Float> { SIMD2(Float(sin(t * 2 * .pi) * far), Float(sin(t * 4 * .pi) * far * 0.3)) }
+    static func push(_ t: Double) -> Float { Float(0.05 * (1 - cos(t * 2 * .pi))) }
 }
 
 // MARK: The cover in the player
@@ -350,7 +352,7 @@ final class Tilt {
     var now: SIMD2<Float> {
         guard let g = manager.deviceMotion?.gravity else { return .zero }
         let v = SIMD2(g.x, g.y), r = rest ?? v; rest = r + (v - r) * 0.015         // slowly gets used to how you hold it
-        let d = (v - r) * 2.2
+        let d = (v - r) * 2.8
         return SIMD2(Float(max(-1, min(1, d.x))), Float(max(-1, min(1, d.y))))
     }
 }
@@ -375,7 +377,7 @@ final class SpaceView: MTKView, MTKViewDelegate {
         sway += ((moving ? 1 : 0) - sway) * min(1, dt * 1.6); time += dt
         guard let pass = currentRenderPassDescriptor, let d = currentDrawable, let b = space.queue.makeCommandBuffer() else { return }
         let t = Tilt.shared.now, a = Float(sway)
-        space.draw(scene, SIMD2(Float(sin(time * 0.75)) * 0.026 + t.x * 0.03, Float(sin(time * 0.5 + 1)) * 0.011 - t.y * 0.02) * a, pass, b)
+        space.draw(scene, SIMD2(Float(sin(time * 0.8)) * 0.046 + t.x * 0.05, Float(sin(time * 0.55 + 1)) * 0.018 - t.y * 0.034) * a, push: Float(0.05 + 0.05 * sin(time * 0.45 - 1.5)) * a, pass, b)
         b.present(d); b.commit(); SpaceView.frames += 1
         if !moving, sway < 0.004 { isPaused = true }        // the music is paused: stand still and use no power
     }

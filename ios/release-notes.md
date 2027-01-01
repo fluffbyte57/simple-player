@@ -1,6 +1,10 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.13**
+**New in 1.9.14**
+- **The screen stays on while you look at lyrics.** As soon as you leave them, it can turn off again as usual.
+- **3D covers move more,** in the player and on the lock screen. They also come slowly towards you: what's near grows more than what's far. All covers are made once more for this.
+
+**From 1.9.13**
 - **Moving covers should be on the lock screen sooner.** The graphics chip draws the video directly now, and the app starts on it right when a song begins, also for the next four songs.
 - **All covers ahead of time:** when the iPhone is charging and the app is open, it works through all your songs, the most played ones first. A bar says "Indexing thumbnails and optimizing for better performance". The screen stays on until it's done. If you stop it, it goes on next time where it was. Songs of one album share a picture, so they're only done once.
 - **If you locked the iPhone before a cover was ready,** it's finished the next time you open the app.

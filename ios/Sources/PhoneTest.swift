@@ -440,7 +440,7 @@ enum PhoneTest {
             let levels = Set(l.depth.map { $0 / 16 }).count
             check(levels > 4, "deep: \(s.title) has \(levels) of 16 levels, \(String(format: "%.2f s, %.2f s the second time", t1.timeIntervalSince(t0), t2))")
             save(grey(l.depth, l.width, l.height), "deep-\(i)-depth"); save(space.picture(scene, .zero, 700, 700), "deep-\(i)-a-middle")
-            save(space.picture(scene, [-0.045, 0.01], 700, 700), "deep-\(i)-b-left"); save(space.picture(scene, [0.045, -0.01], 700, 700), "deep-\(i)-c-right")
+            save(space.picture(scene, [-0.075, 0.02], push: 0.05, 700, 700), "deep-\(i)-b-left"); save(space.picture(scene, [0.075, -0.02], push: 0.05, 700, 700), "deep-\(i)-c-right")
             if let c = Deep.flat(cover, 1024) { let t = Date(), r = await Task.detached { Deep.invent(c, 900, 1200) }.value; check(r != nil, "deep: above and below \(s.title) invented in \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); save(r, "deep-\(i)-d-tall") }
             for (wide, deep) in [(true, true), (true, false), (false, true)] {
                 let t = Date(); guard let k = await Task.detached(operation: { LockArt.Layers(cover, width: 900, wide: wide, deep: deep) }).value, let c = CGContext(data: nil, width: 900, height: 1200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { check(false, "deep: no lock screen"); continue }
@@ -459,6 +459,12 @@ enum PhoneTest {
         // In the player: it moves with the music and stands still without
         p.volume = 0; p.repeats = .one; p.start(s, from: songs); NotificationCenter.default.post(name: openPlayer, object: nil); await wait(6); let a = SpaceView.frames; await wait(3); let b = SpaceView.frames; await shot("h-deep1"); await wait(1.5); await shot("h-deep2")
         p.halt("test"); await wait(6); let c = SpaceView.frames; await wait(2); check(b - a > 20 && SpaceView.frames == c, "deep: \((b - a) / 3) pictures a second with music, \(SpaceView.frames - c) without"); p.repeats = .off
+        // The screen stays on with lyrics, and only then
+        if let words = songs.first(where: { $0.url.lastPathComponent.hasPrefix("11") }) {
+            let app = UIApplication.shared, before = app.isIdleTimerDisabled; p.start(words, from: songs); await wait(1); NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1.5); let with = app.isIdleTimerDisabled; NotificationCenter.default.post(name: show, object: "Cover"); await wait(1.5); let after = app.isIdleTimerDisabled
+            NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1.5); NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1.5)
+            check(!before && with && !after && !app.isIdleTimerDisabled, "deep: the screen stays on with lyrics (\(with)), not before (\(before)), after (\(after)) or with the player closed (\(app.isIdleTimerDisabled))"); p.halt("test")
+        }
     }
 
     // How much the app does while another one is on screen and the music plays, with the player left open. The test script

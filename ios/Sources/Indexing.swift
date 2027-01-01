@@ -31,11 +31,11 @@ final class Indexing: ObservableObject {
         guard work == nil else { return }
         let real = player != nil
         work = Task {
-            defer { work = nil; if running { withAnimation { running = false }; UIApplication.shared.isIdleTimerDisabled = p.roomShown } }
+            defer { work = nil; if running { withAnimation { running = false }; Awake.keep("indexing", false) } }
             let new = await Task.detached(priority: .utility) { songs.filter { !LockArt.ready($0) } }.value.filter { !failed.contains($0.id) }
             guard !new.isEmpty, !Task.isCancelled else { return }
             done = 0; total = new.count; withAnimation { running = true }
-            UIApplication.shared.isIdleTimerDisabled = true              // the screen stays on until it's finished
+            Awake.keep("indexing", true)                                 // the screen stays on until it's finished
             for s in new {
                 while p.roomShown, !Task.isCancelled { try? await Task.sleep(nanoseconds: 1_000_000_000) }       // the 3D room gets all the power
                 if Task.isCancelled || !Indexing.fine || (real && !Indexing.charging) { return }

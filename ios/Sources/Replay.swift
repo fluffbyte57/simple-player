@@ -264,8 +264,8 @@ struct ReplayStory: View {
             passed += 0.05
             if passed >= length { if at < slides.count - 1 { go(1) } else { passed = length } }
         }
-        .onDisappear { music.stop(); UIApplication.shared.isIdleTimerDisabled = false; if resume { player.av.play() } }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { music.stop(); if resume { player.av.play() } }
+        .staysOn("story")
         #if DEBUG
         .onAppear { PhoneTest.stories += 1; PhoneTest.say("story opens") }.onDisappear { PhoneTest.stories -= 1; PhoneTest.say("story closes") }
         #endif

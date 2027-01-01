@@ -19,7 +19,7 @@ enum LockArt {
     }()
 
     // Every look has files of its own
-    private static var style: String { (Deep.wide ? "-wide2" : "-soft") + (Deep.on ? "-deep2" : "") }
+    private static var style: String { (Deep.wide ? "-wide2" : "-soft") + (Deep.on ? "-deep3" : "") }
 
     // Songs of one album share a picture, and so they share the files. Which song has which is remembered; "-" has none.
     private static let list = folder.appendingPathComponent("names.json")
@@ -195,7 +195,7 @@ enum LockArt {
             c.interpolationQuality = .medium                 // smooth when blown up this far
             guard let back else {
                 // The whole screen is the picture
-                if let scene, let p = Space.shared?.picture(scene, Space.path(t), width, height) { c.draw(p, in: CGRect(x: 0, y: 0, width: w, height: h)) } else {
+                if let scene, let p = Space.shared?.picture(scene, Space.path(t), push: Space.push(t), width, height) { c.draw(p, in: CGRect(x: 0, y: 0, width: w, height: h)) } else {
                     let z = zoomed ? Double(Space.zoom) : 1.03 + 0.03 * sin(a)
                     c.draw(front, in: CGRect(x: w * (1 - z) / 2, y: h * (1 - z) / 2, width: w * z, height: h * z))
                 }
@@ -212,7 +212,7 @@ enum LockArt {
             let size = Double(front.width) * (1 + 0.018 * sin(a))
             c.interpolationQuality = .medium
             let box = CGRect(x: (w - size) / 2, y: (h - size) / 2 + h * 0.02, width: size, height: size)
-            if let scene, let edges, let p = Space.shared?.picture(scene, Space.path(t), front.width, front.height) { c.saveGState(); c.clip(to: box, mask: edges); c.draw(p, in: box); c.restoreGState() } else { c.draw(front, in: box) }
+            if let scene, let edges, let p = Space.shared?.picture(scene, Space.path(t), push: Space.push(t), front.width, front.height) { c.saveGState(); c.clip(to: box, mask: edges); c.draw(p, in: box); c.restoreGState() } else { c.draw(front, in: box) }
         }
     }
 }

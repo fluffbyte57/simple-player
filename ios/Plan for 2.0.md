@@ -18,6 +18,7 @@ Everything here is built on the `beta-crunch` branch. Each part goes out as its 
 | 1.9.11 | **Only the music in the background:** listening moves to the open app and to the charger at night, less memory, hardly a gap between songs | done, to be tried over some days |
 | 1.9.12 | **3D covers** in the player and on the lock screen, expanded lock screen picture as an experiment | first version, being tuned |
 | 1.9.13 | Lock screen covers ahead of time on the charger, faster, and expanded by a model | first version, being tuned |
+| 1.9.14 | The screen stays on with lyrics, stronger 3D movement | first version |
 | 2.0.0 | Public and stable, only after the owner says go | |
 
 ## How each part works
