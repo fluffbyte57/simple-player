@@ -111,6 +111,8 @@ final class Steady: NSObject, MXMetricManagerSubscriber {
     }
 
     func write(_ what: String) {
+        let on = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName
+        let what = what + (on.map { " [\($0)]" } ?? "")           // which headphones or speaker
         let line = "\(Date().formatted(.dateTime.month(.abbreviated).day().hour().minute().second()))  \(what)"
         diary = Array((diary + [line]).suffix(200))
         UserDefaults.standard.set("\(Date().formatted(date: .omitted, time: .shortened)): \(what)", forKey: "why stopped")

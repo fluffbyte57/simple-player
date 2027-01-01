@@ -553,8 +553,9 @@ final class Player: ObservableObject {
             command.addTarget { [weak self] _ in Task { @MainActor in if let self { action(self) } }; return .success }
         }
         on(c.playCommand) { $0.av.play() }
-        on(c.pauseCommand) { $0.halt() }
-        on(c.togglePlayPauseCommand) { $0.toggle() }
+        let outside = "Paused from outside the app: the headphones, the lock screen or Siri."
+        on(c.pauseCommand) { $0.halt(outside) }
+        on(c.togglePlayPauseCommand) { if $0.playing { $0.halt(outside) } else { $0.toggle() } }
         on(c.nextTrackCommand) { $0.step(1) }
         on(c.previousTrackCommand) { $0.previous() }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in

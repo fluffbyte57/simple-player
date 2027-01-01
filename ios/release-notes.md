@@ -4,7 +4,7 @@
 - **The music shouldn't stop by itself any more.** Listening to the singer kept the iPhone very busy, also with the screen locked, and every skipped song added another round. iOS closes apps that do that. Now it's one song at a time, with long breaks in the background.
 - **Bluetooth:** if the headphones or the car lose the connection and come back within 20 seconds, the music carries on.
 - **Calls and alarms:** the music carries on more reliably afterwards, and stays quiet if it was paused before.
-- **If it does stop,** the app writes down why: **Settings > Simple Player > If the music stops**, and "Why it stopped.txt" in the Simple Player folder in Files.
+- **If it does stop,** the app writes down why, also when the headphones paused it (AirPods do that when they think you took them off, or when they switch to your Mac): **Settings > Simple Player > If the music stops**, and "Why it stopped.txt" in the Simple Player folder in Files.
 
 **From 1.9.9**
 - **The record scratch is short and snappy.** It lasts about as long as the swear itself. Before, it ran on for a moment on both sides.
