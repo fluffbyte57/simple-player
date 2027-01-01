@@ -50,14 +50,15 @@ final class Timing: ObservableObject {
         let known = saved.found, now = player?.current
         work = Task(priority: .utility) {
             defer { work = nil; if let l = later { later = nil; look(l) } }
-            let todo = await Task.detached(priority: .utility) { () -> [(Song, Song, String)] in
+            let todo = await aside(.utility) { () -> [(Song, Song, String)] in
                 (songs.filter { $0 == now } + songs.filter { $0 != now }).filter { $0.atmos == true }.compactMap { s in
                     guard let t = Timing.twin(s, songs) else { return nil }
                     let sizes = "\(Timing.size(s.url)) \(Timing.size(t.url))"
                     return known[Playlist.short(s.id)]?.sizes == sizes ? nil : (s, t, sizes)
                 }
-            }.value
+            }
             for (s, t, sizes) in todo where saved.found[Playlist.short(s.id)]?.sizes != sizes {
+                while Steady.away { try? await Task.sleep(nanoseconds: 5_000_000_000); if Task.isCancelled { return } }      // that can wait until the app is open
                 if Task.isCancelled || ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return }
                 guard let d = await Timing.difference(s.url, t.url) else { continue }
                 saved.found[Playlist.short(s.id)] = Found(shift: d, twin: Playlist.short(t.id), sizes: sizes)
@@ -79,7 +80,7 @@ final class Timing: ObservableObject {
     // How much later things happen in `a` than in `b`, in seconds. 0 if the two don't match well enough to say.
     nonisolated static func difference(_ a: URL, _ b: URL) async -> Double? {
         guard let x = await Samples.read(a, rate: 8000), !Task.isCancelled, let y = await Samples.read(b, rate: 8000), !Task.isCancelled else { return nil }
-        return await Task.detached(priority: .utility) { Timing.compare(Timing.steps(x), Timing.steps(y)) }.value
+        return await aside(.utility) { Timing.compare(Timing.steps(x), Timing.steps(y)) }
     }
 
     // How much louder it gets from one moment to the next, 50 times a second, in the bass, the middle and the top

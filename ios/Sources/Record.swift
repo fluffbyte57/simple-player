@@ -47,7 +47,7 @@ struct Record: View {
             guard let song = player.current, player.problem == nil else { return }
             if at == nil {
                 wasPlaying = player.playing
-                player.av.pause(); player.dragging = true
+                player.halt(); player.dragging = true
                 let t = player.av.currentTime().seconds
                 at = t.isFinite ? t : 0; last = angle(v.startLocation)
                 Needle.shared.touch(song.url, at: at!, volume: player.av.volume); tick.prepare()

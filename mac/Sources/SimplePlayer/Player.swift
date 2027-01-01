@@ -253,7 +253,7 @@ final class Player: ObservableObject {
         guard current != nil, !queue.isEmpty else { return }
         var i = place + by
         if i >= queue.count || i < 0 {
-            if repeats == .off && !byHand { turned?(); av.pause(); seek(0); return }
+            if repeats == .off && !byHand { turned?(); halt("The queue was over."); seek(0); return }
             i = i < 0 ? queue.count - 1 : 0
         }
         movedOnItsOwn = !byHand
@@ -266,6 +266,7 @@ final class Player: ObservableObject {
     func startSharp(_ song: Song, then: [Song], _ plan: @escaping (Date) -> (when: Date, at: Double)) async -> Double {
         source = [song] + then.filter { $0 != song }
         current = song; movedOnItsOwn = false; buildQueue()
+        stopping?("you")                                // quiet for a moment on purpose
         let first = plan(Date()).at
         load(song, at: first > 0 ? first + 1.5 : nil, play: false)
         drowsy = 1
@@ -283,11 +284,17 @@ final class Player: ObservableObject {
         return av.currentTime().seconds - (at + Date().timeIntervalSince(go))
     }
 
+    // Every pause that somebody wanted goes through here, so the others stand out
+    var stopping: ((String) -> Void)?
+    func halt(_ why: String = "you") { stopping?(why); av.pause() }
+    // The same song once more, from the same second
+    func again(play: Bool = true) { guard let c = current else { return }; let t = av.currentTime().seconds; load(c, at: t.isFinite && t > 0 ? t : position, play: play) }
+
     func previous() { if av.currentTime().seconds > 3 { seek(0) } else { step(-1) } }
 
     func toggle() {
         guard let c = current else { return }
-        if av.currentItem == nil { movedOnItsOwn = false; load(c) } else if playing { av.pause() } else { av.play() }
+        if av.currentItem == nil { movedOnItsOwn = false; load(c) } else if playing { halt() } else { av.play() }
     }
 
     private func load(_ song: Song, at start: Double? = nil, play: Bool = true) {
@@ -546,7 +553,7 @@ final class Player: ObservableObject {
             command.addTarget { [weak self] _ in Task { @MainActor in if let self { action(self) } }; return .success }
         }
         on(c.playCommand) { $0.av.play() }
-        on(c.pauseCommand) { $0.av.pause() }
+        on(c.pauseCommand) { $0.halt() }
         on(c.togglePlayPauseCommand) { $0.toggle() }
         on(c.nextTrackCommand) { $0.step(1) }
         on(c.previousTrackCommand) { $0.previous() }

@@ -255,7 +255,7 @@ struct ReplayStory: View {
             for path in story.wanted { if let big = await Library.cover(Playlist.music.appendingPathComponent(path)) { found[path] = await big.byPreparingThumbnail(ofSize: CGSize(width: 900, height: 900)) ?? big } }
             if !story.spots.isEmpty { Places.shared.learn(story.spots); map = await MapArt.make(story.spots) }
             resume = player.playing
-            player.av.pause()
+            player.halt()
             art = found
             music.play(story.track(slides[0]))
         }

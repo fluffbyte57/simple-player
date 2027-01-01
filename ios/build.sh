@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.9.9</string><key>CFBundleVersion</key><string>24</string>
+<key>CFBundleShortVersionString</key><string>1.9.10</string><key>CFBundleVersion</key><string>25</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>
@@ -85,6 +85,8 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Lyrics</string><key>FooterText</key><string>Listens to the singer once per song, on this iPhone, so words light up and get bleeped at the right moment. Not in Low Power Mode or below 20% battery.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Fine-tune lyrics</string><key>Key</key><string>tune lyrics</string><key>DefaultValue</key><true/></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Last song</string><key>Key</key><string>heard last</string><key>DefaultValue</key><string>None yet</string></dict>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>If the music stops</string><key>FooterText</key><string>The last time it stopped without you, and why. "Why it stopped.txt" in the Simple Player folder in Files has the whole list.</string></dict>
+<dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Last time</string><key>Key</key><string>why stopped</string><key>DefaultValue</key><string>It hasn't</string></dict>
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Siri</string><key>FooterText</key><string>What Siri asked the app for last, and what came of it. Handy when it plays the wrong song.</string></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Asked for</string><key>Key</key><string>siri asked</string><key>DefaultValue</key><string>Nothing yet</string></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Result</string><key>Key</key><string>siri answer</string><key>DefaultValue</key><string>-</string></dict>

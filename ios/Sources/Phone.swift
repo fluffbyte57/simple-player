@@ -14,24 +14,18 @@ enum Output {
 extension Player {
     static let shared = Player()                            // one for the screen and for Siri
 
-    func phoneSetup() {
+    func soundSession() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
         try? session.setSupportsMultichannelContent(true)
         // Siri can start the app without a screen just to ask something; that shouldn't stop other music
-        if UIApplication.shared.applicationState != .background { try? session.setActive(true) }
+        if UIApplication.shared.applicationState != .background || current != nil { try? session.setActive(true) }
+    }
+
+    func phoneSetup() {
+        soundSession()
         let center = NotificationCenter.default
-        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-            // After a phone call, carry on if iOS says that's fine
-            guard let type = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, type == AVAudioSession.InterruptionType.ended.rawValue,
-                  let options = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt, AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) else { return }
-            MainActor.assumeIsolated { if self?.current != nil { self?.av.play() } }
-        }
-        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
-            // Headphones unplugged: stop, instead of playing out loud
-            guard let why = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt, why == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
-            MainActor.assumeIsolated { self?.av.pause() }
-        }
+        Steady.shared.watch(self)
         for moment in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
             center.addObserver(forName: moment, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.keepNow() } }
         }

@@ -1,6 +1,7 @@
 import Accelerate
 import AVFoundation
 import NaturalLanguage
+import os
 import Speech
 import SwiftUI
 
@@ -21,6 +22,7 @@ final class Ears: ObservableObject {
     @Published private(set) var busy = false
     private var cache: [String: Heard] = [:], none = Set<String>(), work: Task<Void, Never>?, at = ""
     var changed: (() -> Void)?
+    nonisolated static let running = OSAllocatedUnfairLock(initialState: 0)     // how many songs are being listened to right now: never more than one
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("heard")
     static var wanted: Bool { UserDefaults.standard.object(forKey: "tune lyrics") as? Bool ?? true }
 
@@ -87,10 +89,11 @@ final class Ears: ObservableObject {
                         self.cache[self.key(s)] = h; self.none.remove(self.key(s)); if p.current == s { self.changed?() }
                     }
                 }
-                let h = await Task.detached(priority: .utility) { () -> Heard? in
+                let h = await aside(.utility) { () -> Heard? in
+                    Ears.running.withLock { $0 += 1 }; defer { Ears.running.withLock { $0 -= 1 } }
                     guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model, { so, seconds in await early(Ears.sort(so, raw, Ears.stamp(s, shift), until: seconds)) }) else { return nil }
                     return await Ears.work(voice, raw, Ears.stamp(s, shift))
-                }.value
+                }
                 self.busy = false
                 if Task.isCancelled { return }
                 if let h, shift == Timing.shared.found(s) { self.keep(h, s); if p.current == s { self.changed?() } }
@@ -105,14 +108,17 @@ final class Ears: ObservableObject {
         while Double(i * model.step) / Unmix.rate < length {
             if Task.isCancelled { return nil }
             if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled { return nil }
-            let from = i * model.step - model.edge, first = max(0, from)
+            let began = Date(), from = i * model.step - model.edge, first = max(0, from)
             guard let s = await Samples.read(url, from: Double(first) / Unmix.rate, length: Double(model.chunk + from - first) / Unmix.rate, rate: Unmix.rate, channels: 2) else { if i > 0 { break }; return nil }
             func side(_ c: Int) -> [Float] { (0..<model.chunk).map { let j = (from + $0 - first) * 2 + c; return from + $0 >= 0 && j < s.count ? s[j] : 0 } }
             let song = [side(0), side(1)]
             guard let music = try? model.run(song) else { return nil }
             for j in model.edge..<model.edge + model.step { out.append((song[0][j] - music[0][j] + song[1][j] - music[1][j]) / 2) }
             i += 1
-            if let early, [3, 6, 12, 22].contains(i) { await early(out, Double(out.count) / Unmix.rate) }
+            // Taking breaks. In the background iOS closes an app that is busy for a whole minute, and then the music is gone.
+            let spent = Date().timeIntervalSince(began)
+            try? await Task.sleep(nanoseconds: UInt64(min(20, spent * (Steady.away ? 4 : 0.5)) * 1e9))
+            if let early, !Steady.away, !Task.isCancelled, [3, 6, 12, 22].contains(i) { await early(out, Double(out.count) / Unmix.rate) }
         }
         return out
     }
@@ -125,6 +131,7 @@ final class Ears: ObservableObject {
         let marks = match(said, raw)
         var lines = [[Double]](repeating: [], count: raw.count)
         for (n, l) in raw.enumerated() where !l.words.isEmpty && !l.exact {
+            if Task.isCancelled { break }
             let start = l.words[0].start, next = raw[(n + 1)...].first { ($0.words.first?.start ?? $0.time ?? 0) > start + 0.3 }.flatMap { $0.words.first?.start ?? $0.time } ?? l.words.last!.end + 2
             if let until, next + 0.5 > until { break }
             // A line and its translation share a moment; only the first is sung

@@ -191,7 +191,7 @@ final class Bedtime: ObservableObject {
     private func check() {
         guard let p = player else { return stop() }
         let t = p.av.currentTime().seconds, left = until?.timeIntervalSinceNow ?? (t.isFinite && p.length > 0 ? p.length - t : 60)
-        if left <= (afterSong ? 0.35 : 0) { p.av.pause(); stop() } else { p.drowsy = min(1, left / (afterSong ? 8 : 40)) }      // quieter and quieter at the end
+        if left <= (afterSong ? 0.35 : 0) { p.halt("The sleep timer ran out."); stop() } else { p.drowsy = min(1, left / (afterSong ? 8 : 40)) }      // quieter and quieter at the end
     }
 }
 

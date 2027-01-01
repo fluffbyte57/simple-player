@@ -57,6 +57,7 @@ enum PhoneTest {
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("queue") { p.volume = 0; p.start(songs[0], from: songs); await party(p, check); await upNext(p, Array(songs.prefix(5)), check); await browse(p, songs, check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("midnight") { await midnight(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("steady") { await steady(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("ears") { await ears(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             await pieces(p, songs, check)
@@ -88,7 +89,7 @@ enum PhoneTest {
             check(Playlist.load(list.url)?.songs == songs.prefix(3).map(\.id) && text.contains("../01 alac.m4a") && !text.contains("/var/"), "playlist survives the app moving")
             let long = songs.first { $0.url.lastPathComponent.hasPrefix("11") }!
             @MainActor func total() -> Double { History.shared.all.filter { $0.title == long.title }.reduce(0) { $0 + $1.seconds } }
-            let before = total(); p.repeats = .off; p.start(long, from: songs); await wait(4); p.seek(30); await wait(4); p.av.pause(); await wait(0.5)
+            let before = total(); p.repeats = .off; p.start(long, from: songs); await wait(4); p.seek(30); await wait(4); p.halt("test"); await wait(0.5)
             let counted = total() - before; check(counted > 6 && counted < 9, "8 seconds of listening with a jump in it counts as \(String(format: "%.1f", counted)) s")
             p.volume = 0
             p.repeats = .off; p.repeats = .one; p.start(long, from: songs); p.playNext([songs[4]]); p.playLast([songs[1]])
@@ -108,7 +109,7 @@ enum PhoneTest {
             await wait(2); await shot("7-fancy-wide")
             p.delete(list)
             if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
-            p.av.pause(); await lockScreen(songs, check)
+            p.halt("test"); await lockScreen(songs, check)
             p.volume = 0.3; p.start(long, from: songs); await wait(1.5); await shot("a-island")
             say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED")
         }
@@ -125,7 +126,7 @@ enum PhoneTest {
         p.shuffle = true; check(p.upNext.first?.song == few[4] && p.queue.last?.song == few[0] && p.queue.count == 7, "queued songs stay put when shuffling: \(titles())"); p.shuffle = false
         p.moveUpNext(IndexSet(integer: 0), 2); let count = p.queue.count; p.removeUpNext(IndexSet(integer: 0)); check(p.queue.count == count - 1, "reorder and remove")
         await upNext(p, few, check)
-        p.av.pause()
+        p.halt("test")
 
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         func l(_ t: String, _ a: String, _ m: Int, _ d: Int, _ s: Double, _ atmos: Bool = false) -> Listen { Listen(title: t, artist: a, album: "Album " + a, genre: "Pop", path: t, start: cal.date(from: DateComponents(year: 2026, month: m, day: d, hour: 20))!, seconds: s, length: 200, atmos: atmos) }
@@ -171,7 +172,7 @@ enum PhoneTest {
             p.start(sing, from: songs); await wait(1); NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5)
             NotificationCenter.default.post(name: show, object: "Lyrics"); await wait(1)
             // Paused at a set moment, so every picture shows the same
-            for (name, t) in [("d-words", 9.3), ("e-dots", 17.5)] { p.av.pause(); p.seek(t - 1.5); await wait(0.5); p.toggle(); await wait(1.5); p.av.pause(); await wait(1.2); say("\(name) at \(String(format: "%.2f", p.av.currentTime().seconds)), line \(p.lyricIndex)"); await shot(name) }
+            for (name, t) in [("d-words", 9.3), ("e-dots", 17.5)] { p.halt("test"); p.seek(t - 1.5); await wait(0.5); p.toggle(); await wait(1.5); p.halt("test"); await wait(1.2); say("\(name) at \(String(format: "%.2f", p.av.currentTime().seconds)), line \(p.lyricIndex)"); await shot(name) }
             // Lyrics may only move up and down
             func sideways(_ v: UIView) -> CGFloat { ((v as? UIScrollView).map { [abs($0.contentOffset.x + $0.adjustedContentInset.left)] } ?? []).max().map { max($0, v.subviews.map(sideways).max() ?? 0) } ?? v.subviews.map(sideways).max() ?? 0 }
             var slid: CGFloat = 0
@@ -179,7 +180,7 @@ enum PhoneTest {
             for _ in 0..<100 { await wait(0.1); for w in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows) { slid = max(slid, sideways(w)) } }
             check(slid < 0.5, "lyrics don't slide sideways: \(String(format: "%.1f", slid)) points, line \(p.lyricIndex)")
             let r = pace.stop(); say("smoothness while lyrics move: \(r.0) frames a second, longest pause \(r.1) ms")
-            p.av.pause(); NotificationCenter.default.post(name: show, object: "Cover")
+            p.halt("test"); NotificationCenter.default.post(name: show, object: "Cover")
             await blend(p, songs, check)
             await swearing(p, songs, check)
             await extras(p, songs, check)
@@ -189,7 +190,7 @@ enum PhoneTest {
 
         // Closed and opened again: a second player reads what the first one left behind
         let some = Array(songs.filter { !$0.unreadable }.prefix(5)), long = songs.first { $0.url.lastPathComponent.hasPrefix("11") }!
-        p.start(long, from: some + [long]); p.playNext([some[2]]); p.playLast([some[0]]); await wait(1); p.seek(21.4); await wait(1.6); p.av.pause(); await wait(0.6)
+        p.start(long, from: some + [long]); p.playNext([some[2]]); p.playLast([some[0]]); await wait(1); p.seek(21.4); await wait(1.6); p.halt("test"); await wait(0.6)
         let was = p.av.currentTime().seconds, order = p.queue.map(\.song), kinds = p.queue.map(\.kind)
         let again = Player(); await again.refresh(); await wait(1.5)
         check(again.current == long && again.queue.map(\.song) == order && again.queue.map(\.kind) == kinds && again.place == p.place && !again.playing, "queue comes back after closing the app: \(again.queue.count) songs, place \(again.place)")
@@ -247,7 +248,7 @@ enum PhoneTest {
         // For real
         Clean.shared.on = true; p.start(s, from: songs); await wait(1.5)
         check(p.lyrics?[1].text.contains("s***") == true && p.av.currentItem?.audioMix != nil && Karaoke.shared.backing.calls > 3 && Karaoke.shared.bleeps.count == 1, "bleeping is on for this song, tapped \(Karaoke.shared.backing.calls) times")
-        NotificationCenter.default.post(name: show, object: "Lyrics"); p.seek(Karaoke.shared.bleeps.first?.lowerBound ?? 5); await wait(0.8); p.av.pause(); await wait(0.6); await shot("a-bleep"); NotificationCenter.default.post(name: show, object: "Cover")
+        NotificationCenter.default.post(name: show, object: "Lyrics"); p.seek(Karaoke.shared.bleeps.first?.lowerBound ?? 5); await wait(0.8); p.halt("test"); await wait(0.6); await shot("a-bleep"); NotificationCenter.default.post(name: show, object: "Cover")
         p.start(songs.first { $0.url.lastPathComponent.hasPrefix("13") } ?? s, from: songs); await wait(1); check(p.av.currentItem?.audioMix == nil, "songs without swears are left alone")
         UserDefaults.standard.set(false, forKey: "bleep"); await wait(0.5); check(!Clean.shared.on, "the switch in the Settings app works"); p.start(s, from: songs); await wait(1)
         check(p.lyrics?[1].text.contains("shit") == true && p.av.currentItem?.audioMix == nil, "and everything is back to normal")
@@ -415,6 +416,29 @@ enum PhoneTest {
         let item = TimeCapsule.shared.seal(paper, "Dear me, I hope the cat is still here."); await wait(1); await shot("g-capsule-closed"); post.post(name: show, object: item); await wait(1.5); await shot("g-capsule-open"); post.post(name: show, object: "no capsule"); TimeCapsule.shared.throwAway(item); post.post(name: page, object: nil); await wait(1)
     }
 
+    // Hours of listening in a few minutes: calls, lost headphones, skipping, and how busy it is with the screen locked
+    static func steady(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        let k = Steady.shared, paper = songs.first { $0.url.lastPathComponent.hasPrefix("11") }!; p.volume = 0; p.repeats = .one; p.start(paper, from: songs); await wait(1.5)
+        func call(_ began: Bool, _ go: Bool = true) { var i: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: (began ? AVAudioSession.InterruptionType.began : .ended).rawValue]; if !began, go { i[AVAudioSessionInterruptionOptionKey] = AVAudioSession.InterruptionOptions.shouldResume.rawValue }; NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: i) }
+        call(true); p.av.pause(); await wait(2.5); let quiet = !p.playing; call(false); await wait(1.5); check(quiet && p.playing, "steady: carries on after a call")
+        p.halt(); await wait(2.5); call(true); await wait(0.5); call(false); await wait(1.5); check(!p.playing, "steady: paused before the call, paused after it"); p.av.play(); await wait(1)
+        k.gone("car", "Car"); await wait(1.5); let silent = !p.playing; k.back("other"); await wait(1.5); let still = !p.playing; p.av.play(); await wait(1); k.gone("car", "Car"); await wait(2.5); k.back("car"); await wait(2); check(silent && still && p.playing, "steady: carries on when the same device comes back, and only then")
+        p.av.pause(); await wait(4); check(p.playing && k.diary.contains { $0.contains("by itself") }, "steady: a pause nobody asked for is written down and undone"); p.toggle(); await wait(3); check(!p.playing, "steady: a pause you asked for stays"); p.av.play(); await wait(1)
+        let at = p.av.currentTime().seconds; p.again(); await wait(1.5); check(p.playing && abs(p.av.currentTime().seconds - at - 1.5) < 1.2, "steady: loading the song again goes on at the same place")
+        for l in k.diary { say("steady: \(l)") }; check((try? String(contentsOf: Playlist.music.appendingPathComponent("Why it stopped.txt"), encoding: .utf8))?.contains("Car lost the connection") == true, "steady: and it's all in the file")
+
+        // Skipping through songs with lyrics: only one may be listened to at a time
+        guard Karaoke.blocked() == nil, songs.contains(where: { $0.url.lastPathComponent.hasPrefix("20") }) else { check(false, "steady: nothing to listen to"); return }
+        let words = songs.filter { s in ["11", "12", "18", "20", "21"].contains { s.url.lastPathComponent.hasPrefix($0) } }; p.repeats = .off; var most = 0
+        for _ in 0..<3 { for s in words { p.start(s, from: words); for _ in 0..<9 { await wait(0.2); most = max(most, Ears.running.withLock { $0 }) } } }
+        for _ in 0..<60 { await wait(0.25); most = max(most, Ears.running.withLock { $0 }) }; let now = Ears.running.withLock { $0 }; check(now <= 1 && most <= 2, "steady: skipping 15 songs leaves \(now) at work, \(most) at most")
+        // How busy is it? Time spent by all processors, in a minute of the real thing
+        func busy() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+        func share(_ away: Bool) async -> Double { Steady.pretend(away: away); await wait(4); let a = busy(), t = Date(); await wait(40); return (busy() - a) / Date().timeIntervalSince(t) }
+        let long = songs.first { $0.url.lastPathComponent.hasPrefix("20") }!; p.repeats = .one; p.start(long, from: [long]); await wait(3); let open = await share(false), one = Ears.running.withLock { $0 }, hidden = await share(true), two = Ears.running.withLock { $0 }; Steady.pretend(away: false)
+        check(hidden < open * 0.6 && one == 1 && two == 1, "steady: processor \(Int(open * 100))% with the app open, \(Int(hidden * 100))% in the background, still listening: \(one), \(two)"); p.halt("test"); p.repeats = .off
+    }
+
     // Siri, places and photo cards
     static func fresh(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
         func song(_ n: String) -> Song { songs.first { $0.url.lastPathComponent.hasPrefix(n) }! }
@@ -576,7 +600,7 @@ enum PhoneTest {
 
         p.seek(8); p.av.play(); await wait(1.5); await shot("f-cat")
         Bedtime.shared.start(p, minutes: 30); UserDefaults.standard.set(true, forKey: "vinyl"); await wait(1); await shot("f-record"); Bedtime.shared.stop()
-        p.av.pause(); await wait(1); await shot("f-nap"); UserDefaults.standard.set(false, forKey: "vinyl")
+        p.halt("test"); await wait(1); await shot("f-nap"); UserDefaults.standard.set(false, forKey: "vinyl")
     }
 
     static func lockScreen(_ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
