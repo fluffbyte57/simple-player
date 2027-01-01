@@ -33,7 +33,6 @@ plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.gi
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 <key>NSLocationWhenInUseUsageDescription</key><string>Remembers where you listened to a song, for the map in Replay. It stays on your iPhone.</string>
 <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>With "Always", the map in Replay also knows about songs you play while the iPhone is locked. It stays on your iPhone.</string>
-<key>NSSpeechRecognitionUsageDescription</key><string>Hears when each word of a song is sung, so the lyrics keep up. It happens on your iPhone.</string>
 <key>NSCameraUsageDescription</key><string>Takes the picture behind the words on a lyric card.</string>
 <key>NSPhotoLibraryAddUsageDescription</key><string>Saves your Replay pictures to Photos.</string>
 <key>UIFileSharingEnabled</key><true/><key>LSSupportsOpeningDocumentsInPlace</key><true/>
@@ -81,9 +80,6 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Swear words</string><key>FooterText</key><string>Covers swears with a beep and stars them out in the lyrics. It needs an .lrc file next to the song. Most of those only say when a line starts, so now and then a word may slip through. "Extra careful" bleeps the whole line instead.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Bleep swears</string><key>Key</key><string>bleep</string><key>DefaultValue</key><false/></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Extra careful</string><key>Key</key><string>bleep careful</string><key>DefaultValue</key><false/></dict>
-<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Lyrics</string><key>FooterText</key><string>Listens to the singer once per song, on this iPhone, so words light up and get bleeped at the right moment. Not in Low Power Mode or below 20% battery.</string></dict>
-<dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Fine-tune lyrics</string><key>Key</key><string>tune lyrics</string><key>DefaultValue</key><true/></dict>
-<dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Last song</string><key>Key</key><string>heard last</string><key>DefaultValue</key><string>None yet</string></dict>
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Siri</string><key>FooterText</key><string>What Siri asked the app for last, and what came of it. Handy when it plays the wrong song.</string></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Asked for</string><key>Key</key><string>siri asked</string><key>DefaultValue</key><string>Nothing yet</string></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Result</string><key>Key</key><string>siri answer</string><key>DefaultValue</key><string>-</string></dict>

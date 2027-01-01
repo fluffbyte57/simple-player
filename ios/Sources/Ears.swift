@@ -21,7 +21,8 @@ final class Ears: ObservableObject {
     private var cache: [String: Heard] = [:], none = Set<String>(), work: Task<Void, Never>?, at = ""
     var changed: (() -> Void)?
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("heard")
-    static var wanted: Bool { UserDefaults.standard.object(forKey: "tune lyrics") as? Bool ?? true }
+    // Not good enough yet: words are still a quarter of a second off in the test. Off until that's better.
+    static var wanted: Bool { UserDefaults.standard.object(forKey: "tune lyrics") as? Bool ?? false }
 
     // MARK: What's known already
 
