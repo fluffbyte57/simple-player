@@ -21,7 +21,13 @@ struct NowPlaying: View {
     private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
     private var now: Page { pages.contains(page) ? page : .cover }
 
+    #if DEBUG
+    static var drawn = 0
+    #endif
     var body: some View {
+        #if DEBUG
+        let _ = NowPlaying.drawn += 1
+        #endif
         GeometryReader { geo in
             let wide = geo.size.width > geo.size.height
             let layout = wide ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 18))
@@ -86,8 +92,8 @@ struct NowPlaying: View {
             }.frame(maxWidth: .infinity, alignment: .leading); if let s = player.current { HeartButton(song: s) } } }
             VStack(spacing: 2) {
                 if withCat { Cat().frame(height: 50).padding(.bottom, -13).zIndex(1) }
-                Slider(value: $player.position, in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }.accessibilityLabel("Position in song")
-                HStack { Text(Song.time(player.position)); Spacer(); if words, let s = player.current { Text(s.atmos == true ? "Dolby Atmos" : s.losslessText); Spacer() }; Text(Song.time(player.length)) }.font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                Ticking(clock: player.clock) { Slider(value: Binding(get: { player.position }, set: { player.position = $0 }), in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }.accessibilityLabel("Position in song") }
+                HStack { Ticking(clock: player.clock) { Text(Song.time(player.position)) }; Spacer(); if words, let s = player.current { Text(s.atmos == true ? "Dolby Atmos" : s.losslessText); Spacer() }; Text(Song.time(player.length)) }.font(.caption.monospacedDigit()).foregroundColor(.secondary)
             }
             HStack {
                 GlassButton(icon: "shuffle", name: player.shuffle ? "Shuffle: on" : "Shuffle: off", size: 17, room: 46, color: player.shuffle ? .accent : .secondary) { player.shuffle.toggle() }
@@ -100,17 +106,18 @@ struct NowPlaying: View {
                 if player.canRoom { pill("Fancy Atmos", "sparkles", .accent) { fancy = true } }
                 Spacer()
                 Menu {
-                    Picker("Between songs", selection: $player.fade) {
-                        Text("No crossfade").tag(0.0); Text("Crossfade, 3 seconds").tag(3.0); Text("Crossfade, 6 seconds").tag(6.0); Text("Crossfade, 10 seconds").tag(10.0)
-                    }
                     if player.lyrics != nil { Button { share(max(0, player.lyricIndex)) } label: { Label("Lyric card", systemImage: "quote.bubble") } }
+                    if let s = player.current, player.lyrics?.first?.time != nil { TimingMenu(song: s) }
                     Menu {
                         Button(karaoke.on ? "Turn off" : "Turn on") { karaoke.toggle(player) }
                         Picker("Voice taken out by", selection: $karaoke.maker) { ForEach(Karaoke.Maker.allCases, id: \.self) { Text($0.rawValue) } }
                     } label: { Label("Karaoke", systemImage: "music.mic") }
-                    Button { showArtist() } label: { Label("Go to artist", systemImage: "person.crop.circle") }
-                    Button { place = player.current } label: { Label("Where I played it", systemImage: "map") }
+                    Menu {
+                        Picker("Crossfade", selection: $player.fade) { Text("Off").tag(0.0); Text("3 seconds").tag(3.0); Text("6 seconds").tag(6.0); Text("10 seconds").tag(10.0) }
+                    } label: { Label(player.fade > 0 ? "Crossfade: \(Int(player.fade)) s" : "Crossfade", systemImage: "arrow.triangle.merge") }
                     BedtimeMenu()
+                    Button { showArtist() } label: { Label("Go to artist", systemImage: "person.crop.circle") }
+                    Button { place = player.current } label: { Label("Places", systemImage: "map") }
                     Toggle(isOn: $clean.on) { Label("Bleep swears", systemImage: "speaker.slash") }
                     Toggle(isOn: $cat) { Label("Cat", systemImage: "pawprint") }
                 } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(player.fade > 0 || bed.on || karaoke.on ? .accent : .primary).frame(width: 44, height: 44).contentShape(Circle()) }
@@ -164,7 +171,7 @@ struct PhoneFancy: View {
                         if buttons { GlassButton(icon: "xmark", name: "Close Fancy Atmos", size: 17, room: 44) { dismiss() } }
                     }
                     Spacer()
-                    Text(line).font(.system(size: small ? 18 : 24, weight: .semibold)).multilineTextAlignment(.center).shadow(color: .black, radius: 6).padding(.bottom, small ? 26 : 90)
+                    Ticking(clock: player.clock) { Text(line) }.font(.system(size: small ? 18 : 24, weight: .semibold)).multilineTextAlignment(.center).shadow(color: .black, radius: 6).padding(.bottom, small ? 26 : 90)
                     if buttons {
                         HStack(spacing: 40) {
                             Button { player.previous() } label: { Image(systemName: "backward.fill").font(.title2).frame(width: 50, height: 50) }.accessibilityLabel("Previous")
@@ -191,17 +198,13 @@ struct PhoneFancy: View {
 }
 
 // What plays after this song. Drag to reorder, swipe to remove, tap to jump.
-// The player screen below is drawn again ten times a second while music plays, and SwiftUI takes everything on top of it
-// along, right under the finger that's swiping. So this is a screen of its own that ignores those updates.
+// It's a screen of its own, so that when the player behind it is drawn again this one is left alone. SwiftUI would start
+// the animation of the rows over each time, and then the red buttons of Edit never arrive.
 struct UpNext: UIViewControllerRepresentable {
     let player: Player
     let close: () -> Void
     func makeUIViewController(context: Context) -> UIHostingController<AnyView> {
-        let c = UIHostingController(rootView: AnyView(NavigationStack {
-            QueueList(player: player)
-                .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done", action: close) } }
-        }.tint(.accent).preferredColorScheme(.dark)))
+        let c = UIHostingController(rootView: AnyView(NavigationStack { QueueList(player: player, close: close) }.tint(.accent).preferredColorScheme(.dark)))
         c.view.backgroundColor = .clear
         return c
     }
@@ -210,13 +213,14 @@ struct UpNext: UIViewControllerRepresentable {
 
 struct QueueList: View {
     let player: Player
+    let close: () -> Void
     @State private var items: [QueueItem] = []
     @State private var known = false
+    @State private var editing = EditMode.inactive
 
     var body: some View {
         #if DEBUG
         let _ = QueueList.drawn += 1
-        let _ = CommandLine.arguments.contains("--selftest") ? Self._printChanges() : ()
         #endif
         List {
             ForEach(items) { q in
@@ -227,15 +231,24 @@ struct QueueList: View {
                         Spacer()
                         if q.kind != .list { Text(q.kind == .next ? "Next" : "Last").font(.caption).foregroundColor(.accent) }
                     }
-                }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear).disabled(editing.isEditing)
             }
             .onDelete { at in let gone = Set(at.map { items[$0].id }); items.remove(atOffsets: at); player.removeQueued(gone) }
             .onMove { from, to in items.move(fromOffsets: from, toOffset: to); player.reorderUpNext(items.map(\.id)) }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
+        .environment(\.editMode, $editing)
         .overlay { if known && items.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
+        .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { Button { withAnimation { editing = editing.isEditing ? .inactive : .active } } label: { if editing.isEditing { Image(systemName: "checkmark") } else { Text("Edit") } }.accessibilityLabel(editing.isEditing ? "Finish editing" : "Edit") }
+            ToolbarItem(placement: .topBarTrailing) { Button("Done", action: close) }
+        }
         .onAppear { items = player.upNext; known = true }
         .task { for await now in player.queueChanged.values where now.map(\.id) != items.map(\.id) { withAnimation { items = now } } }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if n.object as? String == "edit" { withAnimation { editing = editing.isEditing ? .inactive : .active } } }
+        #endif
     }
     #if DEBUG
     static var drawn = 0

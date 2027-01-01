@@ -133,6 +133,14 @@ final class Karaoke: ObservableObject {
         following = p.av.publisher(for: \.currentItem).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.next() }
         p.cleanLyrics = { Clean.shared.on ? Swears.clean($0) : $0 }
         Clean.shared.changed = { [weak self] in self?.player?.readLyrics(); self?.next() }
+        Timing.shared.watch(p)
+        // The lyrics moved a little: the bleeps move along, without starting karaoke over
+        Timing.shared.changed = { [weak self] in
+            guard let self, let p = self.player else { return }
+            p.readLyrics()
+            guard Clean.shared.on, let s = p.current else { return }
+            if self.bleeps.isEmpty { self.next() } else { self.bleeps = Swears.bleeps(Timing.shared.lyrics(s) ?? [], careful: Clean.shared.careful); self.backing.bleep(self.bleeps) }
+        }
     }
     private var following: AnyCancellable?
     private(set) var bleeps: [ClosedRange<Double>] = []
@@ -164,7 +172,7 @@ final class Karaoke: ObservableObject {
         work?.cancel(); ready = false; bleeps = []
         guard let p = player, let song = p.current, let item = p.av.currentItem else { return }
         backing = Backing(); backing.balance(balance)
-        if Clean.shared.on { bleeps = Swears.bleeps(Lyrics.forSong(song.url) ?? [], careful: Clean.shared.careful); backing.bleep(bleeps) }
+        if Clean.shared.on { bleeps = Swears.bleeps(Timing.shared.lyrics(song) ?? [], careful: Clean.shared.careful); backing.bleep(bleeps) }
         guard on || !bleeps.isEmpty else { p.tailMade = nil; if item.audioMix != nil { item.audioMix = nil }; return }
         p.tailMade = { [weak self] item in
             guard let backing = self?.backing else { return }

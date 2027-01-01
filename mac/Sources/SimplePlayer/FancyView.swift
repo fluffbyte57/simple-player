@@ -34,7 +34,7 @@ struct FancyView: View {
                     Button("Exit (Esc)") { player.setFancy(false) }.buttonStyle(.plain).padding(8).opacity(awake ? 1 : 0)
                 }.padding(28)
                 Spacer()
-                Text(line).font(.system(size: 28, weight: .semibold)).multilineTextAlignment(.center).shadow(color: .black, radius: 7).padding(.horizontal, 40).padding(.bottom, 160).allowsHitTesting(false)
+                Ticking(clock: player.clock) { Text(line) }.font(.system(size: 28, weight: .semibold)).multilineTextAlignment(.center).shadow(color: .black, radius: 7).padding(.horizontal, 40).padding(.bottom, 160).allowsHitTesting(false)
             }
             VStack { Spacer(); BottomBar(showLyrics: $showLyrics, showRoom: $showRoom).onHover { overBar = $0 }.opacity(awake ? 1 : 0).allowsHitTesting(awake) }
         }

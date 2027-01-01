@@ -91,6 +91,7 @@ extension Player {
             try? JSONEncoder().encode(known).write(to: Player.memory, options: .atomic)
         }.value
         await Explicit.shared.refresh(library)
+        Timing.shared.look(Array(library.values))
         SiriSentences.updateAppShortcutParameters()          // new songs and playlists are new words for Siri
     }
 

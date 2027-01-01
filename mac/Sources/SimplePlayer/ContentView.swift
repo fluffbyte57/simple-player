@@ -241,12 +241,12 @@ struct BottomBar: View {
                     if player.lyrics != nil { pill("Lyrics", showLyrics) { showLyrics.toggle() } }
                     pill("Up Next", queue) { queue.toggle() }.popover(isPresented: $queue, arrowEdge: .top) { UpNextList() }
                 }.frame(height: 26)
-                HStack {
+                Ticking(clock: player.clock) { HStack {
                     Text(Song.time(player.position)).monospacedDigit().frame(width: 46, alignment: .leading)
-                    Slider(value: $player.position, in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }
+                    Slider(value: Binding(get: { player.position }, set: { player.position = $0 }), in: 0...max(1, player.length)) { held in player.dragging = held; if !held { player.seek(player.position) } }
                         .disabled(player.current == nil || player.problem != nil).accessibilityLabel("Position in song")
                     Text(Song.time(player.length)).monospacedDigit().frame(width: 46, alignment: .trailing)
-                }.foregroundColor(.secondary).controlSize(.small)
+                } }.foregroundColor(.secondary).controlSize(.small)
             }
             VStack(spacing: 8) {
                 HStack(spacing: 7) {

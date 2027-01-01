@@ -19,3 +19,7 @@ ffmpeg -v error -y -f lavfi -i "aevalsrc='0.8*sin(2*PI*60*t)*exp(-14*mod(t,0.5))
 # Two made-up songs with a swear in them, for the E and the bleep
 printf '[00:01.00]Somebody lost the signal again\n[00:04.00]This damn antenna is full of shit today\n[00:09.00]And nobody knows what to do\n[00:14.00]Turn it off, turn it on\n' > "12 signal.lrc"
 printf '[00:01.00]well shit\n[00:03.00]that is all\n' > "05 aac.lrc"
+# The same made-up song twice: the second one begins 1.48 seconds later and sounds a little different, like an Atmos version
+ffmpeg -v error -y -f lavfi -i "aevalsrc='0.7*(random(0)*2-1)*exp(-16*mod(t,0.25))*gt(mod(abs(sin(floor(t/0.25)*12.9898))*43758.5,1),0.5)+0.4*sin(2*PI*70*t)*exp(-9*mod(t,0.5))*gt(mod(abs(sin(floor(t/0.5)*78.233))*9631.7,1),0.4)':s=44100:d=70" -c:a alac -metadata title="Echo" -metadata artist="Twin Test" -metadata album="Two of Them" "18 echo.m4a"
+ffmpeg -v error -y -i "18 echo.m4a" -af "adelay=1480:all=1,lowpass=f=6000,volume=0.7" -c:a alac -metadata title="Echo" -metadata artist="Twin Test" -metadata album="Two of Them" "19 echo.m4a"
+printf '[00:01.00]Say it once\n[00:05.00]Say it twice\n' | tee "18 echo.lrc" > "19 echo.lrc"

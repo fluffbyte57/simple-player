@@ -12,6 +12,23 @@ final class Pace: NSObject {
     func stop() -> (Int, Int) { link?.invalidate(); return (Int(Double(count) / (CACurrentMediaTime() - began)), Int(longest * 1000)) }
 }
 
+// Watches the rows of a list on the screen: do they stand still, and did the red buttons come in?
+@MainActor
+final class Shaking: NSObject {
+    private var link: CADisplayLink?, xs: [CGFloat] = [], list: UICollectionView?
+    static func find(_ v: UIView) -> UICollectionView? { if let c = v as? UICollectionView { return c }; for s in v.subviews.reversed() { if let c = find(s) { return c } }; return nil }
+    static func top() -> UICollectionView? {
+        guard var c = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first(where: \.isKeyWindow)?.rootViewController else { return nil }
+        while let n = c.presentedViewController { c = n }
+        return find(c.view)
+    }
+    static func inset() -> CGFloat { guard let l = top(), let c = l.visibleCells.min(by: { $0.frame.minY < $1.frame.minY }) else { return -1 }; return c.contentView.layer.presentation()?.frame.minX ?? -1 }
+    override init() { super.init(); list = Shaking.top(); link = CADisplayLink(target: self, selector: #selector(look)); link?.add(to: .main, forMode: .common) }
+    @objc private func look() { if let c = list?.visibleCells.min(by: { $0.frame.minY < $1.frame.minY }), let x = c.contentView.layer.presentation()?.frame.minX { xs.append(x) } }
+    // How far the row travelled in all, back and forth
+    func stop() -> (CGFloat, Int) { link?.invalidate(); return (zip(xs, xs.dropFirst()).reduce(0) { $0 + abs($1.1 - $1.0) }, xs.count) }
+}
+
 @MainActor
 enum PhoneTest {
     static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide"), photo = Notification.Name("test.photo"), look = Notification.Name("test.look"), page = Notification.Name("test.page")
@@ -266,7 +283,18 @@ enum PhoneTest {
         p.volume = 0; p.shuffle = false; p.repeats = .one; p.start(songs.first { $0.url.lastPathComponent.hasPrefix("11") }!, from: songs.filter { !$0.unreadable })
         NotificationCenter.default.post(name: openPlayer, object: nil); await wait(2); NotificationCenter.default.post(name: show, object: "queue"); await wait(1.5); let calm = QueueList.drawn; await wait(3); check(p.playing && QueueList.drawn - calm <= 1, "queue: the list stays still while music plays, drawn \(QueueList.drawn - calm) times in 3 seconds")
             if let q = p.upNext.first { let n = QueueList.drawn; p.removeQueued([q.id]); await wait(1); check(QueueList.drawn > n && QueueList.drawn < n + 6 && !p.upNext.contains { $0.id == q.id }, "queue: the list follows when a song is removed") }
-        await shot("4-queue"); NotificationCenter.default.post(name: show, object: "queue"); await wait(1); p.repeats = .off
+        await shot("4-queue")
+        // Edit, while the music plays
+        p.seek(13); await wait(1); let flat = Shaking.inset(), big = NowPlaying.drawn
+        NotificationCenter.default.post(name: show, object: "edit"); await wait(1.5); let open = Shaking.inset(), s = Shaking(); await wait(3); let (way, looks) = s.stop()
+        check(p.playing && looks > 20 && way < 1 && open > flat + 15, "queue: in Edit the rows move aside (\(Int(flat)) to \(Int(open))) and stay there, moved \(Int(way)) points in 3 seconds")
+        check(NowPlaying.drawn - big <= 4, "the player is calm while music plays: drawn \(NowPlaying.drawn - big) times in 4 seconds"); await shot("4-edit")
+        // And even if something did draw the player ten times a second
+        NotificationCenter.default.post(name: show, object: "edit"); await wait(1)
+        let nag = Timer(timeInterval: 0.1, repeats: true) { _ in MainActor.assumeIsolated { p.objectWillChange.send() } }; RunLoop.main.add(nag, forMode: .common)
+        NotificationCenter.default.post(name: show, object: "edit"); await wait(1.5); let held = Shaking.inset(), s2 = Shaking(); await wait(2); let (way2, _) = s2.stop(); nag.invalidate()
+        say("queue: with the player drawn all the time, the rows are at \(Int(held)) and moved \(Int(way2)) points")
+        NotificationCenter.default.post(name: show, object: "queue"); await wait(1); p.repeats = .off
     }
 
     // Siri, places and photo cards
@@ -299,6 +327,16 @@ enum PhoneTest {
         if #available(iOS 27.0, *) { await SiriAITest.run(p, paper, kick, check) } else { say("Siri on iOS 27 can't be tried here") }
         #endif
         let away = Player(); check(away.library.isEmpty, "a player without a screen starts empty"); await away.wake(); check(away.library.count == songs.count, "Siri can use the library without a screen")
+
+        // Lyrics made for the stereo version, with a longer intro in front of the other one
+        if let one = songs.first(where: { $0.url.lastPathComponent.hasPrefix("18") }), var two = songs.first(where: { $0.url.lastPathComponent.hasPrefix("19") }) {
+            let began = Date(), d = await Timing.difference(two.url, one.url) ?? -9, took = Date().timeIntervalSince(began), back = await Timing.difference(one.url, two.url) ?? -9, other = await Timing.difference(paper.url, one.url) ?? -9
+            check(abs(d - 1.48) < 0.05 && abs(back + 1.48) < 0.05 && other == 0, "timing: the other version starts \(String(format: "%.2f", d)) s later (backwards \(String(format: "%.2f", back)), another song \(other)), found in \(String(format: "%.1f", took)) s")
+            two.atmos = true; check(Timing.twin(two, songs) == one && Timing.twin(one, songs) == nil, "timing: finds the stereo version")
+            Timing.shared.look([two, one]); for _ in 0..<60 where Timing.shared.shift(two) == 0 { await wait(0.2) }
+            let first = Timing.shared.lyrics(two)?.first?.time ?? 0; check(abs(first - 2.48) < 0.06 && Timing().shift(two) != 0, "timing: lyrics move along, the first line is at \(String(format: "%.2f", first)) s")
+            Timing.shared.nudge(one, 0.25); Timing.shared.nudge(one, 0.25); let hand = Timing.shared.lyrics(one)?.first?.time; Timing.shared.nudge(one, nil); check(hand == 1.5 && Timing.shared.hand(one) == 0, "timing: earlier and later by hand")
+        } else { check(false, "timing: no test songs") }
 
         // Lyrics in the search box
         post.post(name: tab, object: 0); post.post(name: look, object: "water carries it away"); await wait(2); await shot("c-search"); post.post(name: look, object: ""); await wait(0.5)

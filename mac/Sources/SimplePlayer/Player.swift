@@ -10,6 +10,17 @@ struct QueueItem: Identifiable {
     var kind = Kind.list
 }
 
+// The second the song is at. It changes ten times a second, so it's kept apart: only what shows it is drawn again then.
+@MainActor
+final class PlayerClock: ObservableObject { @Published var position = 0.0 }
+
+// For a view that shows the time
+struct Ticking<Content: View>: View {
+    @ObservedObject var clock: PlayerClock
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 @MainActor
 final class Player: ObservableObject {
     enum Repeat: Int { case off, all, one }
@@ -26,7 +37,8 @@ final class Player: ObservableObject {
     @Published private(set) var lyrics: [LyricLine]?
     @Published private(set) var lyricIndex = -1
     @Published private(set) var length = 0.0
-    @Published var position = 0.0
+    let clock = PlayerClock()
+    var position: Double { get { clock.position } set { clock.position = newValue } }
     @Published var headphones = Output.onHeadphones()
     @Published var fancy = false
     @Published var shuffle = false { didSet { buildQueue(); UserDefaults.standard.set(shuffle, forKey: "shuffle") } }
@@ -291,7 +303,11 @@ final class Player: ObservableObject {
     }
 
     var cleanLyrics: (([LyricLine]) -> [LyricLine])?        // stars out swears, if that's switched on
-    func readLyrics() { lyrics = current.flatMap { Lyrics.forSong($0.url) }.map { cleanLyrics?($0) ?? $0 } }
+    var findLyrics: ((Song) -> [LyricLine]?)?               // the iPhone moves them a little if they're off
+    func readLyrics() {
+        let raw = current.flatMap { s in findLyrics.map { $0(s) } ?? Lyrics.forSong(s.url) }
+        lyrics = raw.map { cleanLyrics?($0) ?? $0 }
+    }
 
     private func failed(_ error: Error?) {
         av.replaceCurrentItem(with: nil)

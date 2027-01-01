@@ -6,9 +6,12 @@ struct SingAlong: View {
     var size: CGFloat = 30
     var held: ((Int) -> Void)?                      // a line was pressed for a while
     var body: some View {
+        Ticking(clock: player.clock) { list }
+    }
+    private var list: some View {
         let t = player.av.currentTime().seconds
         // Only redrawn when something in it changed, not with every tick of the player
-        SungList(lines: player.lyrics ?? [], time: t.isFinite ? t : 0, playing: player.playing, size: size, clock: { [av = player.av] in av.currentTime().seconds }, seek: { player.seek($0) }, held: held)
+        return SungList(lines: player.lyrics ?? [], time: t.isFinite ? t : 0, playing: player.playing, size: size, clock: { [av = player.av] in av.currentTime().seconds }, seek: { player.seek($0) }, held: held)
             .id(player.current?.id ?? "")
     }
 }

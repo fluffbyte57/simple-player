@@ -20,7 +20,7 @@ struct Cat: View {
     private var mood: Mood { needle.scratching ? .shocked : !player.playing ? .nap : bed.on ? .sleepy : .awake }
 
     var body: some View {
-        GeometryReader { g in
+        Ticking(clock: player.clock) { GeometryReader { g in
             let w = g.size.width, part = player.length > 0 ? min(1, max(0, player.position / player.length)) : 0
             let x = max(Cat.size.width / 2, min(w - Cat.size.width / 2, 14 + (w - 28) * part))
             TimelineView(.animation(minimumInterval: 1 / 30, paused: calm)) { now in
@@ -37,7 +37,7 @@ struct Cat: View {
                     .background(Color(0xF6EFE6), in: RoundedRectangle(cornerRadius: 14)).foregroundColor(Color(0x2B2320)).frame(maxWidth: 230)
                     .position(x: max(115, min(w - 115, x)), y: -20).transition(.scale(scale: 0.7, anchor: .bottom).combined(with: .opacity)).allowsHitTesting(false)
             }
-        }
+        } }
         .task(id: player.current?.id, priority: .utility) {
             beats = []
             guard let song = player.current else { return }
