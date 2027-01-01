@@ -19,7 +19,7 @@ enum LockArt {
     }()
 
     // Every look has files of its own
-    private static var style: String { (Deep.wide ? "-wide3" : "-soft") + (Deep.on ? "-deep3" : "") }
+    private static var style: String { (Deep.wide ? "-wide3" : "-soft") + (Deep.on ? "-deep3" : "") + (Deep.alive ? "-alive1" : "") }
 
     // Songs of one album share a picture, and so they share the files. Which song has which is remembered; "-" has none.
     private static let list = folder.appendingPathComponent("names.json")
@@ -75,7 +75,7 @@ enum LockArt {
         return await draw(song, CGSize(width: 900, height: 1200))
     }
     private static func draw(_ song: Song, _ size: CGSize) async -> UIImage? {
-        guard let cover = await Library.cover(song.url), let layers = Layers(cover, width: min(1290, max(600, Int(size.width))), wide: Deep.wide, deep: Deep.on, still: true) else { return nil }
+        guard let cover = await Library.cover(song.url), let layers = Layers(cover, width: min(1290, max(600, Int(size.width))), wide: Deep.wide, deep: Deep.any, still: true) else { return nil }
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
         return UIGraphicsImageRenderer(size: CGSize(width: layers.width, height: layers.height), format: format).image { c in
             c.cgContext.translateBy(x: 0, y: CGFloat(layers.height)); c.cgContext.scaleBy(x: 1, y: -1)
@@ -105,7 +105,7 @@ enum LockArt {
 
     private static func make(_ cover: UIImage, _ file: URL, _ first: URL, _ kind: AVVideoCodecType) -> URL? {
         if FileManager.default.fileExists(atPath: file.path) { return file }
-        guard let layers = Layers(cover, width: 900, wide: Deep.wide, deep: Deep.on) else { return nil }
+        guard let layers = Layers(cover, width: 900, wide: Deep.wide, deep: Deep.any) else { return nil }
         let part = file.deletingPathExtension().appendingPathExtension("part.mp4")
         try? FileManager.default.removeItem(at: part)
         guard let writer = try? AVAssetWriter(outputURL: part, fileType: .mp4) else { return nil }

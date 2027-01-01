@@ -12,18 +12,21 @@ import Vision
 enum Deep {
     static var on: Bool { UserDefaults.standard.object(forKey: "deep covers") as? Bool ?? true }
     static var wide: Bool { UserDefaults.standard.bool(forKey: "wide covers") }        // the lock screen carries on the picture instead of melting into colours
+    static var alive: Bool { UserDefaults.standard.bool(forKey: "living covers") }      // water, sky and leaves move
+    static var any: Bool { on || alive }
     static let side = 512
 
     // A picture with its depth, and the same picture without the things in front
-    struct Layers { var color: CGImage, depth: [UInt8], plate: [UInt8], width: Int, height: Int }      // the plate has its own depth in the fourth number
+    struct Layers { var color: CGImage, depth: [UInt8], plate: [UInt8], width: Int, height: Int, life: [UInt8]? = nil }      // the plate has its own depth in the fourth number
 
     // MARK: How near is it?
 
     private static let lock = NSLock()
     private static var model: VNCoreMLModel?
-    static func forget() { lock.lock(); model = nil; lock.unlock() }
+    static func forget() { lock.lock(); model = nil; eyes = nil; lock.unlock() }
     private static let folder: URL = {
-        let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("depth-1")
+        let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("depth-2")
+        try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("depth-1"))      // four times as big
         try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
         return f
     }()
@@ -38,7 +41,7 @@ enum Deep {
     // 0 is far, 1 is near; `side` by `side`
     static func depth(_ c: CGImage) -> [Float]? {
         let file = folder.appendingPathComponent(name(c))
-        if let d = try? Data(contentsOf: file), d.count == side * side { return d.map { Float($0) / 255 } }
+        if let d = take(file), d.count == side * side { return d.map { Float($0) / 255 } }
         lock.lock(); defer { lock.unlock() }
         if model == nil {
             let k = MLModelConfiguration(); k.computeUnits = .cpuAndNeuralEngine
@@ -71,7 +74,62 @@ enum Deep {
             vImageScale_PlanarF(&a, &b, nil, vImage_Flags(kvImageHighQualityResampling))
         } }
         out = out.map { max(0, min(1, ($0 - lo) / (hi - lo))) }
-        try? Data(out.map { UInt8($0 * 255) }).write(to: file, options: .atomic)
+        put(out.map { UInt8($0 * 255) }, file)
+        return out
+    }
+
+    private static func put(_ b: [UInt8], _ f: URL) { try? (try? (Data(b) as NSData).compressed(using: .lzfse))?.write(to: f, options: .atomic) }
+    private static func take(_ f: URL) -> Data? { (try? Data(contentsOf: f)).flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data } }
+
+    // MARK: What could move?
+
+    private static var eyes: (model: VNCoreMLModel, kinds: [UInt8])?      // 1 water, 2 sky, 3 leaves, 0 stays still
+    private static func kinds(_ m: MLModel) -> [UInt8] {
+        func kind(_ n: String) -> UInt8 {
+            let n = n.lowercased()
+            if ["sea", "river", "water"].contains(where: { n.hasPrefix($0) }) && !n.hasPrefix("seat") { return 1 }
+            if ["sky", "cloud", "fog"].contains(where: { n.hasPrefix($0) }) && !n.hasPrefix("skyscraper") && !n.hasPrefix("skateboard") { return 2 }
+            return ["tree", "grass", "flower", "leaves", "bush", "plant", "potted plant", "branch", "moss"].contains { n.hasPrefix($0) } ? 3 : 0
+        }
+        // The names are inside the model. If they aren't, these are the numbers they have.
+        if let t = (m.modelDescription.metadata[.creatorDefinedKey] as? [String: String])?["com.apple.coreml.model.preview.params"]?.data(using: .utf8), let names = (try? JSONSerialization.jsonObject(with: t) as? [String: Any])?["labels"] as? [String], names.count > 150 { return names.map(kind) }
+        var k = [UInt8](repeating: 0, count: 256); for i in [148, 155, 178] { k[i] = 1 }; k[187] = 2; for i in [64, 119, 184, 193] { k[i] = 3 }
+        return k
+    }
+    private(set) static var lastSeen: [Int] = [0, 0, 0, 0]  // how many dots of each, for the self test
+
+    // Red is water, green is sky, blue is leaves; soft at the edges. Nil when there's hardly anything to move.
+    static func life(_ c: CGImage, _ h: Int = side) -> [UInt8]? {
+        let file = folder.appendingPathComponent(name(c) + "-life1")
+        if let d = take(file) { return d.count == side * h * 4 ? [UInt8](d) : nil }
+        lock.lock(); defer { lock.unlock() }
+        if eyes == nil {
+            let k = MLModelConfiguration(); k.computeUnits = .cpuAndNeuralEngine
+            guard let u = Bundle.main.url(forResource: "parts", withExtension: "mlmodelc"), let m = try? MLModel(contentsOf: u, configuration: k), let v = try? VNCoreMLModel(for: m) else { return nil }
+            eyes = (v, kinds(m))
+        }
+        guard let eyes else { return nil }
+        let ask = VNCoreMLRequest(model: eyes.model); ask.imageCropAndScaleOption = .scaleFill
+        guard (try? VNImageRequestHandler(cgImage: c).perform([ask])) != nil, let a = (ask.results?.first as? VNCoreMLFeatureValueObservation)?.featureValue.multiArrayValue, a.shape.count >= 2 else { return nil }
+        let rows = a.shape[a.shape.count - 2].intValue, cols = a.shape[a.shape.count - 1].intValue, down = a.strides[a.strides.count - 2].intValue, right = a.strides[a.strides.count - 1].intValue
+        guard rows > 32, cols > 32, a.dataType == .int32 else { return nil }
+        var part = [[Float]](repeating: [Float](repeating: 0, count: rows * cols), count: 3), count = [0, 0, 0, 0]
+        let p = a.dataPointer.assumingMemoryBound(to: Int32.self)
+        for y in 0..<rows { for x in 0..<cols { let i = Int(p[y * down + x * right]), k = eyes.kinds.indices.contains(i) ? Int(eyes.kinds[i]) : 0; count[k] += 1; if k > 0 { part[k - 1][y * cols + x] = 1 } } }
+        lastSeen = count
+        guard count[1] + count[2] + count[3] > rows * cols / 50 else { put([0], file); return nil }
+        var out = [UInt8](repeating: 0, count: side * h * 4)
+        for k in 0..<3 where count[k + 1] > 0 {
+            // A little smaller than what was found, then soft, so nothing that should stay still is pulled along
+            let inner = spread(part[k], cols, rows, 3, near: false); var big = [Float](repeating: 0, count: side * h), soft = big, src = inner
+            src.withUnsafeMutableBytes { r in big.withUnsafeMutableBytes { o in soft.withUnsafeMutableBytes { s in
+                var i = vImage_Buffer(data: r.baseAddress!, height: UInt(rows), width: UInt(cols), rowBytes: cols * 4), b = vImage_Buffer(data: o.baseAddress!, height: UInt(h), width: UInt(side), rowBytes: side * 4), e = vImage_Buffer(data: s.baseAddress!, height: UInt(h), width: UInt(side), rowBytes: side * 4)
+                vImageScale_PlanarF(&i, &b, nil, vImage_Flags(kvImageNoFlags)); let box = [Float](repeating: 1 / 13, count: 13)
+                vImageSepConvolve_PlanarF(&b, &e, nil, 0, 0, box, 13, box, 13, 0, 0, vImage_Flags(kvImageEdgeExtend))
+            } } }
+            for i in 0..<side * h { out[i * 4 + k] = UInt8(max(0, min(1, soft[i])) * 255) }
+        }
+        put(out, file)
         return out
     }
 
@@ -136,7 +194,8 @@ enum Deep {
 
     static func make(_ cover: UIImage) -> Layers? {
         guard let c = flat(cover, 1024), let d = depth(c) else { return nil }
-        return layers(c, d)
+        var l = layers(c, d); if alive { l.life = life(c) }
+        return l
     }
     // Square and not bigger than needed
     static func flat(_ i: UIImage, _ most: Int) -> CGImage? {
@@ -223,7 +282,8 @@ enum Deep {
             var a = vImage_Buffer(data: r.baseAddress!, height: UInt(side), width: UInt(side), rowBytes: side * 4), b = vImage_Buffer(data: o.baseAddress!, height: UInt(h), width: UInt(side), rowBytes: side * 4)
             vImageScale_PlanarF(&a, &b, nil, vImage_Flags(kvImageHighQualityResampling))
         } }
-        return layers(tall, big.map { max(0, min(1, $0)) }, width: side, height: h)
+        var l = layers(tall, big.map { max(0, min(1, $0)) }, width: side, height: h); if alive { l.life = life(tall, h) }
+        return l
     }
 }
 
@@ -235,8 +295,8 @@ final class Space {
     let device: MTLDevice, queue: MTLCommandQueue, pipe: MTLRenderPipelineState, lockPipe: MTLRenderPipelineState
     private var textures: CVMetalTextureCache?
 
-    struct Scene { let color: MTLTexture, depth: MTLTexture, plate: MTLTexture }
-    private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float, push: Float }
+    struct Scene { let color: MTLTexture, depth: MTLTexture, plate: MTLTexture, life: MTLTexture, lives: Bool }
+    private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float, push: Float, time: Float, lives: Float }
 
     private init?() {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let l = try? d.makeLibrary(source: Space.code, options: nil) else { return nil }
@@ -254,9 +314,40 @@ final class Space {
     #include <metal_stdlib>
     using namespace metal;
     struct Dot { float4 at [[position]]; float2 uv; };
-    struct Look { float2 shift; float zoom; float focus; float push; };
+    struct Look { float2 shift; float zoom; float focus; float push; float time; float lives; };
     vertex Dot corner(uint i [[vertex_id]]) { float2 p = float2((i << 1) & 2, i & 2); Dot d; d.at = float4(p * 2 - 1, 0, 1); d.uv = float2(p.x, 1 - p.y); return d; }
-    float3 see(float2 at, float2 shift, float zoom, float focus, float push, texture2d<float> color, texture2d<float> depth, texture2d<float> plate) {
+    // Movement for what can move. `time` goes from 0 to 1 and everything is back where it began.
+    float3 alive(float2 q, float near, float time, texture2d<float> color, texture2d<float> life) {
+        constexpr sampler s(filter::linear, address::mirrored_repeat);
+        const float R = 6.2831853;
+        float3 m = life.sample(s, q).rgb, c = color.sample(s, q).rgb;
+        if (m.r + m.g + m.b < 0.02) return c;
+        float2 o = 0;
+        if (m.r > 0.01) {                                       // water: waves, small in the distance and bigger up close
+            float k = mix(230.0, 80.0, near), a = m.r * (0.35 + near);
+            o.x += a * 0.0042 * (sin(q.y * k + q.x * 7 - R * 3 * time) + 0.6 * sin(q.y * k * 0.61 - q.x * 13 - R * 2 * time + 1.3));
+            o.y += a * 0.0026 * sin(q.y * k * 0.8 + q.x * 11 - R * 4 * time + 0.7);
+        }
+        if (m.b > 0.01) {                                       // leaves: gusts that run through, and a little flutter
+            float w = q.x * 9 + q.y * 5 + 1.7 * sin(q.y * 17) + 1.3 * sin(q.x * 23 + q.y * 9), g = 0.65 + 0.35 * sin(R * time - q.x * 4);
+            o += m.b * g * float2(0.0075, 0.0022) * (sin(R * 2 * time - w) + 0.45 * sin(R * 3 * time - w * 1.9));
+            o += m.b * 0.0014 * float2(sin(R * 9 * time + q.y * 190 + q.x * 60), cos(R * 8 * time + q.x * 170));
+        }
+        c = color.sample(s, q + o).rgb;
+        if (m.r > 0.01) c *= 1 + m.r * 0.10 * sin(q.y * 150 + q.x * 31 - R * 3 * time) * smoothstep(0.25, 0.8, max(c.r, max(c.g, c.b)));       // glitter
+        if (m.g > 0.01) {                                       // sky: two copies drift along and take turns
+            float3 sum = 0; float all = 0;
+            for (int i = 0; i < 2; i++) {
+                float f = fract(time + i * 0.5), w = 1 - abs(2 * f - 1);
+                float2 p = q + float2((f - 0.5) * 0.11, 0.006 * sin(q.x * 9 + R * f));
+                w *= smoothstep(0.3, 0.9, life.sample(s, p).g);
+                sum += color.sample(s, p).rgb * w; all += w;
+            }
+            c = mix(c, all > 0.01 ? mix(c, sum / max(all, 0.01), min(1.0, all * 2)) : c, m.g);
+        }
+        return c;
+    }
+    float3 see(float2 at, float2 shift, float zoom, float focus, float push, float time, float lives, texture2d<float> color, texture2d<float> depth, texture2d<float> plate, texture2d<float> life) {
         constexpr sampler s(filter::linear, address::mirrored_repeat);
         float2 uv = (at - 0.5) / zoom + 0.5;
         shift += (uv - 0.5) * push;                             // closer: near things grow more than far ones
@@ -269,18 +360,19 @@ final class Space {
             last = level; lastGap = level - d;
         }
         float over = max(0.0, d - level), t = lastGap + over > 1e-5 ? lastGap / (lastGap + over) : 1;
-        float3 front = color.sample(s, uv - shift * (mix(last, level, t) - focus)).rgb;
+        float2 q = uv - shift * (mix(last, level, t) - focus);
+        float3 front = lives > 0 ? alive(q, level, time, color, life) : color.sample(s, q).rgb;
         float pd = plate.sample(s, uv).a;
         for (int i = 0; i < 3; i++) pd = plate.sample(s, uv - shift * (pd - focus)).a;
         float3 back = plate.sample(s, uv - shift * (pd - focus)).rgb;
         return mix(front, back, smoothstep(0.07, 0.16, over));
     }
-    fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]]) {
-        return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, color, depth, plate), 1);
+    fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> life [[texture(4)]]) {
+        return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, color, depth, plate, life), 1);
     }
 
     // The whole lock screen at once. Counted from the bottom, like the drawing in LockArt that it has to match.
-    struct Lock { float2 shift; float2 size; float zoom; float focus; float turn; float box; uint wide; float push; };
+    struct Lock { float2 shift; float2 size; float zoom; float focus; float turn; float box; uint wide; float push; float time; float lives; };
     float steps5(float v, float4 at, float4 a, float b) {        // five values over the height: at 0, at.x, at.y, at.z and 1
         if (v < at.x) return mix(a.x, a.y, v / at.x);
         if (v < at.y) return mix(a.y, a.z, (v - at.x) / (at.y - at.x));
@@ -288,9 +380,9 @@ final class Space {
         return mix(a.w, b, (v - at.z) / (1 - at.z));
     }
     float fade(float x) { x = min(x, 1 - x); return x < 0.05 ? 0.35 * x / 0.05 : x < 0.12 ? mix(0.35, 0.8, (x - 0.05) / 0.07) : x < 0.2 ? mix(0.8, 1.0, (x - 0.12) / 0.08) : 1; }
-    fragment float4 lockscreen(Dot in [[stage_in]], constant Lock &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> soft [[texture(3)]]) {
+    fragment float4 lockscreen(Dot in [[stage_in]], constant Lock &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> soft [[texture(3)]], texture2d<float> life [[texture(4)]]) {
         float w = l.size.x, h = l.size.y, v = 1 - in.uv.y, a = l.turn;
-        if (l.wide) return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, color, depth, plate) * (1 - steps5(v, float4(0.22, 0.5, 0.78, 0), float4(0.5, 0.1, 0, 0.06), 0.34)), 1);
+        if (l.wide) return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, color, depth, plate, life) * (1 - steps5(v, float4(0.22, 0.5, 0.78, 0), float4(0.5, 0.1, 0, 0.06), 0.34)), 1);
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         float2 p = float2(in.uv.x * w, v * h), c = p - float2(w / 2 + sin(a) * w * 0.06, h / 2 + cos(a) * h * 0.05);
         float r = sin(a) * 0.16, side = h * (1.42 + 0.06 * cos(a));
@@ -298,7 +390,7 @@ final class Space {
         float3 out = soft.sample(s, float2(q.x + 0.5, 0.5 - q.y)).rgb * (1 - steps5(v, float4(0.25, 0.5, 0.75, 0), float4(0.55, 0.12, 0, 0.1), 0.42));
         float size = l.box * (1 + 0.018 * sin(a));
         float2 b = (p - float2((w - size) / 2, (h - size) / 2 + h * 0.02)) / size;
-        if (all(b > 0) && all(b < 1)) out = mix(out, see(float2(b.x, 1 - b.y), l.shift, l.zoom, l.focus, l.push, color, depth, plate), fade(b.x) * fade(b.y));
+        if (all(b > 0) && all(b < 1)) out = mix(out, see(float2(b.x, 1 - b.y), l.shift, l.zoom, l.focus, l.push, l.time, l.lives, color, depth, plate, life), fade(b.x) * fade(b.y));
         return float4(out, 1);
     }
     """
@@ -310,42 +402,43 @@ final class Space {
     }
     func scene(_ l: Deep.Layers) -> Scene? {
         guard let c = texture(Deep.bytes(l.color, l.color.width, l.color.height), l.color.width, l.color.height, .rgba8Unorm, 4), let d = texture(l.depth, l.width, l.height, .r8Unorm, 1), let p = texture(l.plate, l.width, l.height, .rgba8Unorm, 4) else { return nil }
-        return Scene(color: c, depth: d, plate: p)
+        guard let f = l.life.flatMap({ texture($0, l.width, l.height, .rgba8Unorm, 4) }) ?? texture([0, 0, 0, 0], 1, 1, .rgba8Unorm, 4) else { return nil }
+        return Scene(color: c, depth: d, plate: p, life: f, lives: l.life != nil)
     }
-    func draw(_ s: Scene, _ shift: SIMD2<Float>, push: Float = 0, _ pass: MTLRenderPassDescriptor, _ b: MTLCommandBuffer) {
+    func draw(_ s: Scene, _ shift: SIMD2<Float>, push: Float = 0, time: Double = 0, _ pass: MTLRenderPassDescriptor, _ b: MTLCommandBuffer) {
         guard let e = b.makeRenderCommandEncoder(descriptor: pass) else { return }
-        var l = Look(shift: shift, zoom: Space.zoom, focus: 0.4, push: push)
+        var l = Look(shift: shift, zoom: Space.zoom, focus: 0.4, push: push, time: Float(time), lives: s.lives ? 1 : 0)
         e.setRenderPipelineState(pipe); e.setFragmentBytes(&l, length: MemoryLayout<Look>.stride, index: 0)
-        e.setFragmentTexture(s.color, index: 0); e.setFragmentTexture(s.depth, index: 1); e.setFragmentTexture(s.plate, index: 2)
+        e.setFragmentTexture(s.color, index: 0); e.setFragmentTexture(s.depth, index: 1); e.setFragmentTexture(s.plate, index: 2); e.setFragmentTexture(s.life, index: 4)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
     }
     // A frame of the lock screen's video, drawn right where the video is made
-    private struct Lock { var shift: SIMD2<Float>, size: SIMD2<Float>, zoom: Float, focus: Float, turn: Float, box: Float, wide: UInt32, push: Float }
+    private struct Lock { var shift: SIMD2<Float>, size: SIMD2<Float>, zoom: Float, focus: Float, turn: Float, box: Float, wide: UInt32, push: Float, time: Float, lives: Float }
     func small(_ c: CGImage) -> MTLTexture? { texture(Deep.bytes(c, c.width, c.height), c.width, c.height, .rgba8Unorm, 4) }
     func lockScreen(_ s: Scene, soft: MTLTexture?, box: Int, _ t: Double, into p: CVPixelBuffer) -> Bool {
         let w = CVPixelBufferGetWidth(p), h = CVPixelBufferGetHeight(p); var m: CVMetalTexture?
         guard let textures, CVMetalTextureCacheCreateTextureFromImage(nil, textures, p, nil, .bgra8Unorm, w, h, 0, &m) == kCVReturnSuccess, let m, let x = CVMetalTextureGetTexture(m), let b = queue.makeCommandBuffer() else { return false }
         let d = MTLRenderPassDescriptor(); d.colorAttachments[0].texture = x; d.colorAttachments[0].loadAction = .dontCare; d.colorAttachments[0].storeAction = .store
         guard let e = b.makeRenderCommandEncoder(descriptor: d) else { return false }
-        var l = Lock(shift: Space.path(t), size: SIMD2(Float(w), Float(h)), zoom: Space.zoom, focus: 0.4, turn: Float(t * 2 * .pi), box: Float(box), wide: soft == nil ? 1 : 0, push: Space.push(t))
+        var l = Lock(shift: Space.path(t), size: SIMD2(Float(w), Float(h)), zoom: Space.zoom, focus: 0.4, turn: Float(t * 2 * .pi), box: Float(box), wide: soft == nil ? 1 : 0, push: Space.push(t), time: Float(t), lives: s.lives ? 1 : 0)
         e.setRenderPipelineState(lockPipe); e.setFragmentBytes(&l, length: MemoryLayout<Lock>.stride, index: 0)
-        for (i, t) in [s.color, s.depth, s.plate, soft ?? s.plate].enumerated() { e.setFragmentTexture(t, index: i) }
+        for (i, t) in [s.color, s.depth, s.plate, soft ?? s.plate, s.life].enumerated() { e.setFragmentTexture(t, index: i) }
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding(); b.commit(); b.waitUntilCompleted()
         return b.status == .completed
     }
     // One picture, for the self test and for when the short way doesn't work
-    func picture(_ s: Scene, _ shift: SIMD2<Float>, push: Float = 0, _ w: Int, _ h: Int) -> CGImage? {
+    func picture(_ s: Scene, _ shift: SIMD2<Float>, push: Float = 0, time: Double = 0, _ w: Int, _ h: Int) -> CGImage? {
         let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false); t.usage = .renderTarget; t.storageMode = .shared
         guard let x = device.makeTexture(descriptor: t), let b = queue.makeCommandBuffer() else { return nil }
         let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = x; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
-        draw(s, shift, push: push, p, b); b.commit(); b.waitUntilCompleted()
+        draw(s, shift, push: push, time: time, p, b); b.commit(); b.waitUntilCompleted()
         guard b.status == .completed else { return nil }
         var d = Data(count: w * h * 4); d.withUnsafeMutableBytes { x.getBytes($0.baseAddress!, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0) }
         return CGDataProvider(data: d as CFData).flatMap { CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
     }
     // A loop that begins and ends in the middle
-    static func path(_ t: Double, _ far: Double = 0.075) -> SIMD2<Float> { SIMD2(Float(sin(t * 2 * .pi) * far), Float(sin(t * 4 * .pi) * far * 0.3)) }
-    static func push(_ t: Double) -> Float { Float(0.05 * (1 - cos(t * 2 * .pi))) }
+    static func path(_ t: Double, _ far: Double = 0.075) -> SIMD2<Float> { let far = Deep.on ? far : 0; return SIMD2(Float(sin(t * 2 * .pi) * far), Float(sin(t * 4 * .pi) * far * 0.3)) }
+    static func push(_ t: Double) -> Float { Float((Deep.on ? 0.05 : 0) * (1 - cos(t * 2 * .pi))) }
 }
 
 // MARK: The cover in the player
@@ -368,7 +461,7 @@ final class Tilt {
 
 final class SpaceView: MTKView, MTKViewDelegate {
     private let space: Space, scene: Space.Scene
-    private var time = 0.0, last = CACurrentMediaTime(), sway = 0.0
+    private var flow = 0.0, time = 0.0, last = CACurrentMediaTime(), sway = 0.0
     var moving = true { didSet { if moving { isPaused = false; last = CACurrentMediaTime() } } }
     private(set) static var frames = 0                      // for the self test
 
@@ -385,8 +478,9 @@ final class SpaceView: MTKView, MTKViewDelegate {
         let now = CACurrentMediaTime(), dt = min(0.1, now - last); last = now
         sway += ((moving ? 1 : 0) - sway) * min(1, dt * 1.6); time += dt
         guard let pass = currentRenderPassDescriptor, let d = currentDrawable, let b = space.queue.makeCommandBuffer() else { return }
-        let t = Tilt.shared.now, a = Float(sway)
-        space.draw(scene, SIMD2(Float(sin(time * 0.8)) * 0.046 + t.x * 0.05, Float(sin(time * 0.55 + 1)) * 0.018 - t.y * 0.034) * a, push: Float(0.05 + 0.05 * sin(time * 0.45 - 1.5)) * a, pass, b)
+        let t = Tilt.shared.now, a = Deep.on ? Float(sway) : 0
+        if moving || sway > 0.1 { flow += dt * sway / 8 }
+        space.draw(scene, SIMD2(Float(sin(time * 0.8)) * 0.046 + t.x * 0.05, Float(sin(time * 0.55 + 1)) * 0.018 - t.y * 0.034) * a, push: Float(0.05 + 0.05 * sin(time * 0.45 - 1.5)) * a, time: flow.truncatingRemainder(dividingBy: 1), pass, b)
         b.present(d); b.commit(); SpaceView.frames += 1
         if SpaceView.frames % 90 == 0, ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { moving = false }
         if !moving, sway < 0.004 { isPaused = true }        // the music is paused: stand still and use no power
@@ -395,7 +489,9 @@ final class SpaceView: MTKView, MTKViewDelegate {
 
 struct DeepCover: View {
     @EnvironmentObject var player: Player
-    @AppStorage("deep covers") private var on = true
+    @AppStorage("deep covers") private var deep = true
+    @AppStorage("living covers") private var living = false
+    private var on: Bool { deep || living }
     @Environment(\.accessibilityReduceMotion) private var calm
     @State private var scene: Space.Scene?
     @State private var number = 0
@@ -408,13 +504,13 @@ struct DeepCover: View {
         Cover(corner: 12)
             .overlay { if let scene, on, !calm { Box(scene: scene, moving: player.playing).id(number).clipShape(RoundedRectangle(cornerRadius: 12)).transition(.opacity).accessibilityHidden(true) } }
             .task(id: player.cover.map { ObjectIdentifier($0) }) { await look() }
-            .onChange(of: on) { _ in Task { await look() } }
+            .onChange(of: deep) { _ in Task { await look() } }.onChange(of: living) { _ in Task { await look() } }
     }
     private func look() async {
         scene = nil
         guard on, !calm, !ProcessInfo.processInfo.isLowPowerModeEnabled, let c = player.cover, !Steady.away else { return }
         let made = await Task.detached(priority: .userInitiated) { () -> Space.Scene? in guard let s = Space.shared, let l = Deep.make(c) else { return nil }; return s.scene(l) }.value
-        guard !Task.isCancelled, player.cover === c, let made else { return }
+        guard !Task.isCancelled, player.cover === c, let made, deep || made.lives else { return }
         number += 1; withAnimation(.easeInOut(duration: 0.5)) { scene = made }
     }
 }

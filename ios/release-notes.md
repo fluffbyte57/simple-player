@@ -1,6 +1,9 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.15**
+**New in 1.9.16**
+- **Another experiment: living covers.** A model recognizes water, sky, trees, grass and flowers in a cover. Then water ripples, clouds drift and leaves move in the wind, in the player and on the lock screen. Everything else stays still, and covers without any of these look like before. It's off. Turn it on under **Settings > Simple Player > Living covers**, then open the app once. It makes the app about 30 MB bigger.
+
+**From 1.9.15**
 - **Lyrics for all your songs are fine-tuned on the charger.** With the app open, it listens to every song that has lyrics, one after the other, after the covers are done. The bar says "Fine-tuning lyrics". A song you play comes first. If you leave, it goes on next time.
 - **Expanded covers have clean edges.** The model used to leave grey smudges at the very top and bottom.
 - **Opening the app is less work:** lists are only drawn again and files only written when something changed.
@@ -106,4 +109,4 @@ With a free Apple ID the app stops opening after 7 days. Install it again the sa
 - From Windows: open the **Apple Devices** app (or iTunes), pick your iPhone, open **Files**, and drag songs into **Simple Player**. Bring the `.lrc` files along for lyrics.
 - On the iPhone: tap **+** in the app and pick songs or folders from Files.
 
-No music is included. The cover models are [Depth Anything V2 Small](https://huggingface.co/apple/coreml-depth-anything-v2-small) and [LaMa](https://huggingface.co/cuberone/LaMa-CoreML-INT8), both under the Apache 2.0 licence. The karaoke model is [UVR-MDX-NET Inst HQ 3](https://huggingface.co/gyoom/UVR-MDX-CoreML) by Kimberley Jensen and Anjok07, under the MIT licence. Contains [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu); this app may be shared for free but not sold.
+No music is included. The cover models are [Depth Anything V2 Small](https://huggingface.co/apple/coreml-depth-anything-v2-small), [LaMa](https://huggingface.co/cuberone/LaMa-CoreML-INT8) and [DETR](https://huggingface.co/apple/coreml-detr-semantic-segmentation), all under the Apache 2.0 licence. The karaoke model is [UVR-MDX-NET Inst HQ 3](https://huggingface.co/gyoom/UVR-MDX-CoreML) by Kimberley Jensen and Anjok07, under the MIT licence. Contains [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu); this app may be shared for free but not sold.

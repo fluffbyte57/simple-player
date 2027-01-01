@@ -441,6 +441,19 @@ enum PhoneTest {
             check(levels > 4, "deep: \(s.title) has \(levels) of 16 levels, \(String(format: "%.2f s, %.2f s the second time", t1.timeIntervalSince(t0), t2))")
             save(grey(l.depth, l.width, l.height), "deep-\(i)-depth"); save(space.picture(scene, .zero, 700, 700), "deep-\(i)-a-middle")
             save(space.picture(scene, [-0.075, 0.02], push: 0.05, 700, 700), "deep-\(i)-b-left"); save(space.picture(scene, [0.075, -0.02], push: 0.05, 700, 700), "deep-\(i)-c-right")
+            // Living covers: only what can move does, and the loop closes
+            UserDefaults.standard.set(true, forKey: "living covers"); let t5 = Date(), m = await Task.detached { Deep.make(cover) }.value, took = Date().timeIntervalSince(t5), seen = Deep.lastSeen; UserDefaults.standard.set(false, forKey: "living covers")
+            if let m, let f = m.life, let moving = space.scene(m) {
+                save(CGDataProvider(data: Data(f) as CFData).flatMap { CGImage(width: m.width, height: m.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: m.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: $0, decode: nil, shouldInterpolate: false, intent: .defaultIntent) }, "life-\(i)-a-parts")
+                let f0 = space.picture(moving, .zero, time: 0, 700, 700), f1 = space.picture(moving, .zero, time: 0.2, 700, 700), f2 = space.picture(moving, .zero, time: 1, 700, 700); save(f0, "life-\(i)-b-0"); save(f1, "life-\(i)-c-20"); save(space.picture(moving, .zero, time: 0.45, 700, 700), "life-\(i)-d-45")
+                if let f0, let f1, let f2 {
+                    let a = Deep.bytes(f0, 350, 350), b = Deep.bytes(f1, 350, 350), e = Deep.bytes(f2, 350, 350); var inside = 0, outside = 0, loop = 0, diff = [UInt8](repeating: 0, count: 350 * 350)
+                    for y in 0..<350 { for x in 0..<350 { let j = (y * 350 + x) * 4, d = (0..<3).map { abs(Int(a[j + $0]) - Int(b[j + $0])) }.max()!; loop = max(loop, (0..<3).map { abs(Int(a[j + $0]) - Int(e[j + $0])) }.max()!); diff[y * 350 + x] = UInt8(min(255, d * 6))
+                        let u = Int((Float(x) / 350 - 0.5) / Space.zoom * Float(m.width) + Float(m.width) / 2), v = Int((Float(y) / 350 - 0.5) / Space.zoom * Float(m.height) + Float(m.height) / 2), k = (v * m.width + u) * 4
+                        if d > 5 { if Int(f[k]) + Int(f[k + 1]) + Int(f[k + 2]) > 0 { inside += 1 } else { outside += 1 } } } }
+                    save(grey(diff, 350, 350), "life-\(i)-e-difference"); check(inside > 300 && outside < 40 && loop < 4, "living: \(s.title): water, sky, leaves \(seen[1...].map { $0 * 100 / max(1, seen.reduce(0, +)) }) percent, \(inside) dots moved, \(outside) that shouldn't, the loop is off by \(loop), \(String(format: "%.2f", took)) s")
+                }
+            } else { say("living: nothing to move in \(s.title), \(seen), \(String(format: "%.2f", took)) s") }
             if let c = Deep.flat(cover, 1024) { let t = Date(), r = await Task.detached { Deep.invent(c, 900, 1200) }.value; check(r != nil, "deep: above and below \(s.title) invented in \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); save(r, "deep-\(i)-d-tall") }
             for (wide, deep) in [(true, true), (true, false), (false, true)] {
                 let t = Date(); guard let k = await Task.detached(operation: { LockArt.Layers(cover, width: 900, wide: wide, deep: deep) }).value, let c = CGContext(data: nil, width: 900, height: 1200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { check(false, "deep: no lock screen"); continue }

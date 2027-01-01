@@ -1,6 +1,6 @@
 #!/bin/bash
-# Downloads the models: karaoke (MIT licence, see "Karaoke model licence.md"), depth for 3D covers and one that expands
-# pictures (both Apache 2.0, see "Cover models licence.md"). Always the same versions, checked before use.
+# Downloads the models: karaoke (MIT licence, see "Karaoke model licence.md"), depth for 3D covers, one that expands
+# pictures and one that sees what is in them (all Apache 2.0, see "Cover models licence.md"). Always the same versions, checked before use.
 set -euo pipefail
 cd "$(dirname "$0")"
 get() { # name, where from, checksum of the model, checksum of the weights
@@ -17,3 +17,5 @@ get depth https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/cf
   ee53b8f7e1682a66857b5a3d54cf04a97d89a98cf7b5979b5d726aaf9c24ad70 3e9bcccc9e35ae6f9759551f481a3b77226510bd74536e059ee9780dda618381
 get fill https://huggingface.co/cuberone/LaMa-CoreML-INT8/resolve/6dd2d9f3b734ba964af59b5c4ee73c190a2bf7d7/LaMa-INT8.mlpackage \
   c70ff2fa5f0f0eaf7564fdfc4428fef3b70e80e62ddd9101daa29f3765eb6d41 82f34886c5b16f9a1b88fc2f50553bea4c5237fccd8400b1c942e4be629a9138
+get parts https://huggingface.co/apple/coreml-detr-semantic-segmentation/resolve/7c771f8867a479d1441ac5fb0a8de31feea76bb6/DETRResnet50SemanticSegmentationF16P6.mlpackage \
+  16dd64aac50b85263e7939d9ee0de334f8cc7c4ca399ec55457df55a8d286ca8 c14625f2e7f89660f85311ab8653ab0cdeb075f6ebd8931150e4e98e7ef889ec

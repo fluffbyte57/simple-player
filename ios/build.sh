@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.9.15</string><key>CFBundleVersion</key><string>30</string>
+<key>CFBundleShortVersionString</key><string>1.9.16</string><key>CFBundleVersion</key><string>31</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>
@@ -78,9 +78,10 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>PreferenceSpecifiers</key><array>
-<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Covers</string><key>FooterText</key><string>3D covers move as if the picture had space in it, in the player and on the lock screen (iOS 26 and newer). "Expand" is an experiment: on the lock screen the picture goes on above and below and gets softer, instead of melting into colors. Open the app once after changing it. On the charger, with the app open, it gets all your covers ready ahead of time.</string></dict>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Covers</string><key>FooterText</key><string>3D covers move as if the picture had space in it, in the player and on the lock screen (iOS 26 and newer). "Expand" is an experiment: on the lock screen the picture goes on above and below and gets softer, instead of melting into colors. "Living covers" is another one: water ripples, clouds drift and leaves move in the wind, where the cover has any. Open the app once after changing it. On the charger, with the app open, it gets all your covers ready ahead of time.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>3D covers</string><key>Key</key><string>deep covers</string><key>DefaultValue</key><true/></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Expand on lock screen (experimental)</string><key>Key</key><string>wide covers</string><key>DefaultValue</key><false/></dict>
+<dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Living covers (experimental)</string><key>Key</key><string>living covers</string><key>DefaultValue</key><false/></dict>
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Swear words</string><key>FooterText</key><string>Covers swears with a record scratch or a beep and stars them out in the lyrics. It needs an .lrc file next to the song. Most of those only say when a line starts, so now and then a word may slip through. "Extra careful" bleeps the whole line instead.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Bleep swears</string><key>Key</key><string>bleep</string><key>DefaultValue</key><false/></dict>
 <dict><key>Type</key><string>PSMultiValueSpecifier</string><key>Title</key><string>Sound</string><key>Key</key><string>bleep sound</string><key>DefaultValue</key><string>scratch</string><key>Titles</key><array><string>Record scratch</string><string>Classic beep</string></array><key>Values</key><array><string>scratch</string><string>beep</string></array></dict>
@@ -99,7 +100,7 @@ P
 plutil -lint "$APP/Settings.bundle/Root.plist" > /dev/null
 cp "../lib/Cavern licence.md" "Karaoke model licence.md" "Cover models licence.md" "$APP/"
 bash get-model.sh; xcrun coremlcompiler compile model/karaoke.mlpackage "$APP" --platform iOS --deployment-target 16.0 > /dev/null; [ -d "$APP/karaoke.mlmodelc" ]
-for m in depth fill; do xcrun coremlcompiler compile model/$m.mlpackage "$APP" --platform iOS --deployment-target 17.0 > /dev/null; [ -d "$APP/$m.mlmodelc" ]; done
+for m in depth fill parts; do xcrun coremlcompiler compile model/$m.mlpackage "$APP" --platform iOS --deployment-target 17.0 > /dev/null; [ -d "$APP/$m.mlmodelc" ]; done
 # Signed for nobody in particular; the sideloading tool signs it again with your own Apple ID
 codesign --force --sign - "$FW"; codesign --force --sign - "$APP"
 if [ "$SDK" = iphoneos ]; then rm -rf build/Payload; mkdir build/Payload; cp -R "$APP" build/Payload/; (cd build && zip -qry SimplePlayer.ipa Payload); fi

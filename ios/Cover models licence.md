@@ -4,7 +4,9 @@
 
 Expanded covers use **LaMa** by Roman Suvorov and others ([project](https://github.com/advimman/lama)), in the [Core ML version by Daisuke Majima](https://huggingface.co/mlboydaisuke/LaMa-CoreML), made smaller by [cuberone](https://huggingface.co/cuberone/LaMa-CoreML-INT8).
 
-Nothing in these files was changed here. Both are under the Apache License 2.0:
+Living covers use **DETR** with a ResNet-50 by Nicolas Carion and others at Facebook ([project](https://github.com/facebookresearch/detr)), in the [Core ML version by Apple](https://huggingface.co/apple/coreml-detr-semantic-segmentation).
+
+Nothing in these files was changed here. All three are under the Apache License 2.0:
 
 ```
                                  Apache License
