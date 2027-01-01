@@ -55,7 +55,7 @@ final class Timing: ObservableObject {
                     return known[Playlist.short(s.id)]?.sizes == sizes ? nil : (s, t, sizes)
                 }
             }.value
-            for (s, t, sizes) in todo {
+            for (s, t, sizes) in todo where saved.found[Playlist.short(s.id)]?.sizes != sizes {
                 if Task.isCancelled || ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return }
                 guard let d = await Timing.difference(s.url, t.url) else { continue }
                 saved.found[Playlist.short(s.id)] = Found(shift: d, twin: Playlist.short(t.id), sizes: sizes)
@@ -63,6 +63,15 @@ final class Timing: ObservableObject {
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }
         }
+    }
+
+    // For a song that's about to be listened to: first find out if its intro is longer
+    func settle(_ s: Song, _ songs: [Song]) async {
+        guard s.atmos == true else { return }
+        let pair = await Task.detached(priority: .utility) { Timing.twin(s, songs).map { ($0, "\(Timing.size(s.url)) \(Timing.size($0.url))") } }.value
+        guard let (t, sizes) = pair, saved.found[Playlist.short(s.id)]?.sizes != sizes, let d = await Timing.difference(s.url, t.url), !Task.isCancelled else { return }
+        saved.found[Playlist.short(s.id)] = Found(shift: d, twin: Playlist.short(t.id), sizes: sizes)
+        if player?.current == s { changed?() }
     }
 
     // How much later things happen in `a` than in `b`, in seconds. 0 if the two don't match well enough to say.

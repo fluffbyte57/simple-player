@@ -32,7 +32,8 @@ subprocess.run(cmd+["-filter_complex",fc,"-map","[o]","-t",str(end),"voice.wav"]
 band=f"aevalsrc='0.5*sin(2*PI*55*t)*exp(-12*mod(t,0.5))+0.16*(random(0)*2-1)*exp(-40*mod(t+0.25,0.5))+0.06*(sin(2*PI*220*t)+sin(2*PI*277*t)+sin(2*PI*330*t))*(0.7+0.3*sin(2*PI*0.5*t))':s=44100:d={end}"
 subprocess.run(["ffmpeg","-v","error","-y","-i","voice.wav","-f","lavfi","-i",band,"-filter_complex","[0:a][1:a]amix=inputs=2:normalize=0,volume=0.8,pan=stereo|c0=c0|c1=c0","-c:a","alac","-metadata","title=Spoken","-metadata","artist=Known Times","-metadata","album=Two of Them","/tmp/songs/20 spoken.m4a"],check=True)
 subprocess.run(["ffmpeg","-v","error","-y","-i","voice.wav","-c:a","alac","/tmp/songs/test-voice.m4a"],check=True)
-open("/tmp/songs/20 spoken.lrc","w").write("".join("[%02d:%05.2f]%s\n"%(a//60,a%60,l) for a,l in lrc))
+subprocess.run(["ffmpeg","-v","error","-y","-i","/tmp/songs/20 spoken.m4a","-af","adelay=2100:all=1,lowpass=f=9000","-c:a","alac","-metadata","title=Spoken","-metadata","artist=Known Times","/tmp/songs/21 spoken.m4a"],check=True)
+for name in ("20","21"): open(f"/tmp/songs/{name} spoken.lrc","w").write("".join("[%02d:%05.2f]%s\n"%(a//60,a%60,l) for a,l in lrc))
 json.dump({"words":[[x for w in r for x in w] for r in truth],"hidden":hidden},open("/tmp/songs/test-voice.json","w"))
 print("spoken:",len(parts),"words,",round(end,1),"s")
 P

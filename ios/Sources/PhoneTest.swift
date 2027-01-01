@@ -326,6 +326,11 @@ enum PhoneTest {
         UserDefaults.standard.set(true, forKey: "tune lyrics"); p.volume = 0; p.repeats = .one; p.start(song, from: [song])
         for _ in 0..<400 where Ears.shared.heard(song) == nil { await wait(0.5) }
         let now = p.lyrics ?? []; check(Ears.shared.heard(song) != nil && now.first?.tuned == true && off(now).mean < before.mean * 0.5, "ears: the lyrics on the screen move by themselves: \(text(off(now)))")
+        // The same song with a longer intro, like an Atmos version: the intro is measured first, and then it listens in the right place
+        if var late = songs.first(where: { $0.url.lastPathComponent.hasPrefix("21") }) {
+            late.atmos = true; p.library[late.id] = late; p.start(late, from: [late]); for _ in 0..<400 where Ears.shared.heard(late) == nil || Timing.shared.found(late) == 0 { await wait(0.5) }
+            let there = Timing.shared.lyrics(late) ?? [], shift = Timing.shared.found(late), moved = off(there.moved(-2.1)); check(abs(shift - 2.1) < 0.05 && there.first?.tuned == true && moved.mean < 0.12, "ears: an Atmos version with a longer intro, \(shift) s: \(text(moved))"); p.start(song, from: [song]); await wait(1)
+        } else { check(false, "ears: no late song") }
         Timing.shared.nudge(song, 0.5); check(abs((Timing.shared.lyrics(song)?.first?.time ?? 0) - (now.first?.time ?? 0) - 0.5) < 0.01, "ears: and can still be moved by hand"); Timing.shared.nudge(song, nil)
         UserDefaults.standard.set(false, forKey: "tune lyrics"); check(Timing.shared.lyrics(song)?.first?.tuned == false, "ears: the switch turns it off"); UserDefaults.standard.set(true, forKey: "tune lyrics")
         Clean.shared.on = true; await wait(1.5); check(!Karaoke.shared.bleeps.isEmpty, "ears: **** gets bleeped: \(Karaoke.shared.bleeps)"); Clean.shared.on = false; p.repeats = .off
@@ -380,7 +385,8 @@ enum PhoneTest {
             let began = Date(), d = await Timing.difference(two.url, one.url) ?? -9, took = Date().timeIntervalSince(began), back = await Timing.difference(one.url, two.url) ?? -9, other = await Timing.difference(paper.url, one.url) ?? -9
             check(abs(d - 1.48) < 0.05 && abs(back + 1.48) < 0.05 && other == 0, "timing: the other version starts \(String(format: "%.2f", d)) s later (backwards \(String(format: "%.2f", back)), another song \(other)), found in \(String(format: "%.1f", took)) s")
             two.atmos = true; check(Timing.twin(two, songs) == one && Timing.twin(one, songs) == nil, "timing: finds the stereo version")
-            Timing.shared.look([two, one]); for _ in 0..<60 where Timing.shared.shift(two) == 0 { await wait(0.2) }
+            let early = Ears.stamp(two, Timing.shared.found(two)); Timing.shared.look([two, one]); for _ in 0..<300 where Timing.shared.shift(two) == 0 { await wait(0.2) }
+            check(early != Ears.stamp(two, Timing.shared.found(two)), "timing: what was heard before the shift was known doesn't count")
             let first = Timing.shared.lyrics(two)?.first?.time ?? 0; check(abs(first - 2.48) < 0.06 && Timing().shift(two) != 0, "timing: lyrics move along, the first line is at \(String(format: "%.2f", first)) s")
             Timing.shared.nudge(one, 0.25); Timing.shared.nudge(one, 0.25); let hand = Timing.shared.lyrics(one)?.first?.time; Timing.shared.nudge(one, nil); check(hand == 1.5 && Timing.shared.hand(one) == 0, "timing: earlier and later by hand")
         } else { check(false, "timing: no test songs") }

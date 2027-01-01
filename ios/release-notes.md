@@ -1,6 +1,9 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.5**
+**New in 1.9.6**
+- **Dolby Atmos songs with a longer intro:** the app measures the intro first and only then listens to the singer. In 1.9.5 it could do that the wrong way around and remember the wrong times. Those songs are listened to again.
+
+**From 1.9.5**
 - **Lyrics follow the singer.** The app takes the voice out of the song once and listens for when each word really starts, instead of guessing from the line. On iOS 26 and newer the iPhone's own speech recognition helps. It takes a moment the first time you play a song, and everything stays on your iPhone.
 - **Bleeps land better,** because they use those times. Where a word can't be heard clearly, the beep is a little longer.
 - **A swear that's sung but missing from the lyrics** is bleeped too, if the iPhone recognizes it.

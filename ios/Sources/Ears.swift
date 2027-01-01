@@ -10,7 +10,7 @@ import SwiftUI
 @MainActor
 final class Ears: ObservableObject {
     static let shared = Ears()
-    nonisolated static let version = 2
+    nonisolated static let version = 3
     struct Heard: Codable {
         var version: Int, stamp: String
         var lines: [[Double]]                           // start, end and clearness of every word, one list for each line; empty where nothing was heard
@@ -27,21 +27,24 @@ final class Ears: ObservableObject {
 
     private func file(_ s: Song) -> URL { folder.appendingPathComponent(Ears.name(Playlist.short(s.id)) + ".json") }
     nonisolated static func name(_ s: String) -> String { var h: UInt64 = 14695981039346656037; for b in s.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }; return String(h, radix: 36) }
-    nonisolated static func stamp(_ s: Song) -> String {
+    // The shift of an Atmos version belongs to it: words looked for two seconds too early are worth nothing
+    nonisolated static func stamp(_ s: Song, _ shift: Double) -> String {
         func size(_ u: URL) -> Int { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int ?? 0 }
-        return "\(size(s.url)) \(size(s.url.deletingPathExtension().appendingPathExtension("lrc")))"
+        return "\(size(s.url)) \(size(s.url.deletingPathExtension().appendingPathExtension("lrc"))) \(Int((shift * 100).rounded()))"
     }
+    private func key(_ s: Song) -> String { "\(s.id) \(Timing.shared.found(s))" }
     func heard(_ s: Song) -> Heard? {
-        if let h = cache[s.id] { return h }
-        if none.contains(s.id) { return nil }
-        guard let d = try? Data(contentsOf: file(s)), let h = try? JSONDecoder().decode(Heard.self, from: d), h.version == Ears.version, h.stamp == Ears.stamp(s) else { none.insert(s.id); return nil }
-        cache[s.id] = h
+        let k = key(s)
+        if let h = cache[k] { return h }
+        if none.contains(k) { return nil }
+        guard let d = try? Data(contentsOf: file(s)), let h = try? JSONDecoder().decode(Heard.self, from: d), h.version == Ears.version, h.stamp == Ears.stamp(s, Timing.shared.found(s)) else { none.insert(k); return nil }
+        cache[k] = h
         return h
     }
     private func keep(_ h: Heard, _ s: Song) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? JSONEncoder().encode(h).write(to: file(s), options: .atomic)
-        cache[s.id] = h; none.remove(s.id)
+        cache[key(s)] = h; none.remove(key(s))
         UserDefaults.standard.set("\(s.title.prefix(30)): \(h.lines.filter { !$0.isEmpty }.count) lines, \(h.recognized) of \(h.words) words recognized", forKey: "heard last")
     }
     func lines(_ s: Song, _ raw: [LyricLine]) -> [LyricLine]? { Ears.wanted ? heard(s).map { Ears.apply($0, raw) } : nil }
@@ -70,15 +73,19 @@ final class Ears: ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 if self.heard(s) != nil || s.duration > 900 { continue }
                 while Karaoke.shared.on { try? await Task.sleep(nanoseconds: 2_000_000_000); if Task.isCancelled { return } }      // that needs the same chip
-                guard Karaoke.blocked() == nil, let raw = Lyrics.forSong(s.url)?.moved(Timing.shared.found(s)), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { continue }
+                guard Karaoke.blocked() == nil else { continue }
+                await Timing.shared.settle(s, Array(p.library.values))
+                if Task.isCancelled { return }
+                let shift = Timing.shared.found(s)
+                guard self.heard(s) == nil, let raw = Lyrics.forSong(s.url)?.moved(shift), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { continue }
                 self.busy = true
                 let h = await Task.detached(priority: .utility) { () -> Heard? in
                     guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model) else { return nil }
-                    return await Ears.work(voice, raw, Ears.stamp(s))
+                    return await Ears.work(voice, raw, Ears.stamp(s, shift))
                 }.value
                 self.busy = false
                 if Task.isCancelled { return }
-                if let h { self.keep(h, s); if p.current == s { self.changed?() } }
+                if let h, shift == Timing.shared.found(s) { self.keep(h, s); if p.current == s { self.changed?() } }
             }
         }
     }
