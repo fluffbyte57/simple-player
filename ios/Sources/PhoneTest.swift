@@ -300,9 +300,11 @@ enum PhoneTest {
         guard var c = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first(where: \.isKeyWindow)?.rootViewController else { return }
         while let n = c.presentedViewController { c = n }
         guard let v = find(c.view) else { check(false, "scrolling: no lyrics on the screen"); return }
+        // First: is this really the list that follows the song?
+        let rest = v.contentOffset.y; p.seek(13); await wait(2); let followed = v.contentOffset.y; check(abs(followed - rest) > 20, "scrolling: the lyrics follow the song by themselves, \(Int(rest)) to \(Int(followed)) of \(Int(v.contentSize.height - v.bounds.height))"); p.seek(0.2); await wait(1.5)
         post.post(name: show, object: "finger down"); await wait(0.2); v.setContentOffset(CGPoint(x: 0, y: 130), animated: false); await wait(0.4); let at = v.contentOffset.y, line = p.lyricIndex
         await wait(7.5); p.readLyrics(); await wait(0.8); check(abs(v.contentOffset.y - at) < 1 && at > 50 && p.lyricIndex > line, "scrolling: stays at \(Int(at)) while the finger is down, now \(Int(v.contentOffset.y)), the song went on from line \(line) to \(p.lyricIndex)")
-        post.post(name: show, object: "finger up"); await wait(4); check(abs(v.contentOffset.y - at) < 1, "scrolling: and for a while after that"); await wait(5.5); let back = v.contentOffset.y; check(abs(back - at) > 5, "scrolling: then it goes back to the song: \(Int(back))")
+        post.post(name: show, object: "finger up"); await wait(4); check(abs(v.contentOffset.y - at) < 1, "scrolling: and for a while after that"); await wait(5.5); let back = v.contentOffset.y; check(abs(back - at) > 5, "scrolling: then it goes back to the song: \(Int(back)), at \(String(format: "%.1f", p.av.currentTime().seconds)) s, line \(p.lyricIndex)"); await wait(8); say("scrolling: 8 seconds later \(Int(v.contentOffset.y)), at \(String(format: "%.1f", p.av.currentTime().seconds)) s, line \(p.lyricIndex)")
         p.repeats = .off; post.post(name: show, object: "Cover"); post.post(name: closePlayer, object: nil); await wait(1)
     }
     static func upNextList(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
@@ -370,7 +372,7 @@ enum PhoneTest {
 
     // The card after an update and the one party a year
     static func party(_ p: Player, _ check: @MainActor (Bool, String) -> Void) async {
-        check(WhatsNew.since("1.9.2", now: "1.9.4").map(\.version) == ["1.9.4", "1.9.3"] && WhatsNew.since("1.9.4", now: "1.9.4").isEmpty && WhatsNew.since(nil, now: "1.9.4").count == 6 && WhatsNew.since("1.9.4", now: "1.9.5").count == 1 && WhatsNew.since("1.9.4", now: "1.9.10").isEmpty, "what's new since the last version")
+        check(WhatsNew.since("1.9.2", now: "1.9.4").map(\.version) == ["1.9.4", "1.9.3"] && WhatsNew.since("1.9.4", now: "1.9.4").isEmpty && WhatsNew.since(nil, now: "1.9.4").count == 6 && WhatsNew.since("1.9.4", now: "1.9.5").count == 1 && WhatsNew.since("3.9.9", now: "3.9.10").isEmpty, "what's new since the last version")
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
         func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
         let eve = NewYear.due(at(2026, 12, 31, 23, 59), done: 0, cal), hit = NewYear.due(at(2027, 1, 1, 0, 0), done: 0, cal), morning = NewYear.due(at(2027, 1, 1, 10, 0), done: 2027, cal), later = NewYear.due(at(2027, 1, 2, 0, 0), done: 0, cal)

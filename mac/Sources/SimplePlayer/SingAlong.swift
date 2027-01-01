@@ -82,6 +82,9 @@ private struct SungList: View {
                 guard touched > 0, !moving else { return }
                 try? await Task.sleep(nanoseconds: UInt64(SungList.patience * 1e9))
                 guard !Task.isCancelled, !moving else { return }
+                #if DEBUG && os(iOS)
+                PhoneTest.say("scrolling: patience is over")
+                #endif
                 browsing = false
             }
             #if DEBUG && os(iOS)
