@@ -119,7 +119,7 @@ final class Ears: ObservableObject {
     // A song that was interrupted goes on where it was. Only the last one is kept.
     nonisolated private static let half = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("half-heard")
     nonisolated private static func put(_ out: [Float], _ name: String) {
-        guard out.count > Int(Unmix.rate) * 15 else { return }
+        guard out.count > Int(Unmix.rate) * 5 else { return }
         var head = Data(name.utf8.prefix(200)); head.append(Data(repeating: 32, count: 200 - head.count))
         // Straight from memory, because a copy would be big. The name comes last, so a file that isn't complete has none.
         guard FileManager.default.createFile(atPath: half.path, contents: Data(repeating: 32, count: 200)), let f = try? FileHandle(forWritingTo: half) else { return }

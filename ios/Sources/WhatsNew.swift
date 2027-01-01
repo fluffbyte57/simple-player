@@ -5,6 +5,7 @@ struct WhatsNew: View {
     struct Entry: Identifiable { let version: String, icon: String, color: Int, title: String, text: String; var id: String { title } }
     // Newest first. Only things you'd notice.
     static let all: [Entry] = [
+        .init(version: "1.9.11", icon: "leaf.fill", color: 0x46A758, title: "Light as a feather", text: "With the iPhone locked, the app only plays music. Lyrics are fine-tuned while it's open, or at night on the charger."),
         .init(version: "1.9.8", icon: "ear.fill", color: 0x3E8EF7, title: "Swears get scratched", text: "A record scratch instead of the beep. And lyrics are on time from the first line and stay put while you scroll."),
         .init(version: "1.9.7", icon: "sparkles", color: 0xE5484D, title: "Drop at midnight", text: "On December 31, pick a moment in a song under ... and it hits exactly when the new year begins."),
         .init(version: "1.9.7", icon: "shippingbox.fill", color: 0xB98A5E, title: "Time capsule", text: "A song and a note for yourself, in Replay. The cat guards it for a year."),

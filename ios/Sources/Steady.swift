@@ -74,6 +74,7 @@ final class Steady: NSObject, MXMetricManagerSubscriber {
         }
         p.$playing.removeDuplicates().dropFirst().sink { [weak self] now in
             UserDefaults.standard.set(now, forKey: "was playing")
+            if now { Night.shared.stop() }
             if now, UIApplication.shared.applicationState == .background { Steady.rest(true) }      // Siri can start the music without ever opening the app
             if !now { self?.stopped = Date(); Task { try? await Task.sleep(nanoseconds: 1_600_000_000); self?.look() } }
         }.store(in: &watching)

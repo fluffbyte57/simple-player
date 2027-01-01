@@ -1,6 +1,13 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.10**
+**New in 1.9.11**
+- **With the iPhone locked, the app now does almost nothing but play music.** Everything for the screen stops: the clock, the lyrics, the cat, the 3D room. It looks at the time once a second instead of forty times.
+- **Listening to the singer never happens behind your music any more.** It was by far the heaviest part. Now it only runs while the app is open, and at night while the iPhone is charging and nobody uses it. The songs you play most come first, and a song that was interrupted goes on where it was. **Settings > Simple Player > At night** shows what it did.
+- **Less of a gap between two songs.** The next one is opened ahead of time, and the app asks iOS for a little patience in between, so it isn't put to sleep while it's quiet for a moment.
+- **Less memory** in the background, and less work for the record scratch, the sleep timer, crossfade and the lock screen picture.
+- Nothing was removed. A song you've never opened the app with may bleep a little less exactly until it has been listened to.
+
+**From 1.9.10**
 - **The music shouldn't stop by itself any more.** Listening to the singer kept the iPhone very busy, also with the screen locked, and every skipped song added another round. iOS closes apps that do that. Now it's one song at a time, with long breaks in the background.
 - **Bluetooth:** if the headphones or the car lose the connection and come back within 20 seconds, the music carries on.
 - **Calls and alarms:** the music carries on more reliably afterwards, and stays quiet if it was paused before.
