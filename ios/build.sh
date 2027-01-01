@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.9.12</string><key>CFBundleVersion</key><string>27</string>
+<key>CFBundleShortVersionString</key><string>1.9.13</string><key>CFBundleVersion</key><string>28</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>
@@ -78,7 +78,7 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>PreferenceSpecifiers</key><array>
-<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Covers</string><key>FooterText</key><string>3D covers move as if the picture had space in it, in the player and on the lock screen (iOS 26 and newer). "Expand" is an experiment: on the lock screen the picture goes on above and below and gets softer, instead of melting into colors. Open the app once after changing it.</string></dict>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Covers</string><key>FooterText</key><string>3D covers move as if the picture had space in it, in the player and on the lock screen (iOS 26 and newer). "Expand" is an experiment: on the lock screen the picture goes on above and below and gets softer, instead of melting into colors. Open the app once after changing it. On the charger, with the app open, it gets all your covers ready ahead of time.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>3D covers</string><key>Key</key><string>deep covers</string><key>DefaultValue</key><true/></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Expand on lock screen (experimental)</string><key>Key</key><string>wide covers</string><key>DefaultValue</key><false/></dict>
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Swear words</string><key>FooterText</key><string>Covers swears with a record scratch or a beep and stars them out in the lyrics. It needs an .lrc file next to the song. Most of those only say when a line starts, so now and then a word may slip through. "Extra careful" bleeps the whole line instead.</string></dict>

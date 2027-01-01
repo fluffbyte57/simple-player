@@ -1,6 +1,12 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.12**
+**New in 1.9.13**
+- **Moving covers should be on the lock screen sooner.** The graphics chip draws the video directly now, and the app starts on it right when a song begins, also for the next four songs.
+- **All covers ahead of time:** when the iPhone is charging and the app is open, it works through all your songs, the most played ones first. A bar says "Indexing thumbnails and optimizing for better performance". The screen stays on until it's done. If you stop it, it goes on next time where it was. Songs of one album share a picture, so they're only done once.
+- **If you locked the iPhone before a cover was ready,** it's finished the next time you open the app.
+- **"Expand on lock screen" invents what goes on** above and below the cover now, with a second model, instead of mirroring it. Still an experiment, and it makes the app about 55 MB bigger.
+
+**From 1.9.12**
 - **3D covers.** A small model on the Neural Engine works out what's near and what's far in a cover. Then the picture moves as if it had space in it, with the music and with how you hold the iPhone. It's in the player, and on the lock screen with iOS 26 or newer. It stands still when the music is paused.
 - **Experiment: expand the cover on the lock screen.** Instead of melting into colors, the picture goes on above and below and gets softer and softer. It's off. Turn it on under **Settings > Simple Player > Expand on lock screen**, then open the app once.
 - Everything is worked out on your iPhone, once per cover, and only while the app is open. You can turn 3D covers off in the same place. They rest in Low Power Mode and with Reduce Motion.
@@ -90,4 +96,4 @@ With a free Apple ID the app stops opening after 7 days. Install it again the sa
 - From Windows: open the **Apple Devices** app (or iTunes), pick your iPhone, open **Files**, and drag songs into **Simple Player**. Bring the `.lrc` files along for lyrics.
 - On the iPhone: tap **+** in the app and pick songs or folders from Files.
 
-No music is included. The depth model is [Depth Anything V2 Small](https://huggingface.co/apple/coreml-depth-anything-v2-small), under the Apache 2.0 licence. The karaoke model is [UVR-MDX-NET Inst HQ 3](https://huggingface.co/gyoom/UVR-MDX-CoreML) by Kimberley Jensen and Anjok07, under the MIT licence. Contains [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu); this app may be shared for free but not sold.
+No music is included. The cover models are [Depth Anything V2 Small](https://huggingface.co/apple/coreml-depth-anything-v2-small) and [LaMa](https://huggingface.co/cuberone/LaMa-CoreML-INT8), both under the Apache 2.0 licence. The karaoke model is [UVR-MDX-NET Inst HQ 3](https://huggingface.co/gyoom/UVR-MDX-CoreML) by Kimberley Jensen and Anjok07, under the MIT licence. Contains [Cavern](https://github.com/VoidXH/Cavern) by [VoidXH](https://en.sbence.hu); this app may be shared for free but not sold.
