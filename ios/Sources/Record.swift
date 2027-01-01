@@ -16,7 +16,7 @@ struct Record: View {
         GeometryReader { g in
             let side = min(g.size.width, g.size.height)
             ZStack {
-                if vinyl { record(side).transition(.scale(scale: 0.5).combined(with: .opacity)) } else { Cover(corner: 12).transition(.scale(scale: 0.8).combined(with: .opacity)) }
+                if vinyl { record(side).transition(.scale(scale: 0.5).combined(with: .opacity)) } else { DeepCover().transition(.scale(scale: 0.8).combined(with: .opacity)) }
             }
             .frame(width: side, height: side).contentShape(Rectangle())
             .onTapGesture { withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { vinyl.toggle() } }

@@ -51,6 +51,8 @@ jobs:
       - run: bash mac/test-sounds.sh && bash ios/test-songs.sh
       - if: contains('ears steady calm', matrix.part)
         run: bash ios/test-voice.sh
+      - if: matrix.part == 'deep'
+        run: bash ios/test-deep.sh
       - name: Test on a simulated iPhone
         timeout-minutes: 17
         run: |

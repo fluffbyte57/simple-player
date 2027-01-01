@@ -15,7 +15,7 @@ struct SimplePlayerApp: App {
                     PhoneTest.runIfAsked(player)
                     #endif
                 }
-                .onChange(of: phase) { p in if p == .active && !player.library.isEmpty { Task { await player.refresh() } } else if p == .background && !player.playing { History.shared.finish() } }      // songs may have been added from the PC
+                .onChange(of: phase) { p in if p == .active && !player.library.isEmpty { LockArt.prepare(player); player.tellMac(); Task { await player.refresh() } } else if p == .background && !player.playing { History.shared.finish() } }      // songs may have been added from the PC
         }
     }
 }

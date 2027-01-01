@@ -1,0 +1,328 @@
+import Accelerate
+import CoreImage
+import CoreML
+import CoreMotion
+import MetalKit
+import SwiftUI
+import Vision
+
+// Covers with depth. A small model on the Neural Engine guesses how near everything in the picture is. Then the graphics
+// chip looks at the picture from a little further left or right: near things move more than far ones, and what was
+// hidden behind them is filled in from around it. Worked out once per cover, and only while the app is open.
+enum Deep {
+    static var on: Bool { UserDefaults.standard.object(forKey: "deep covers") as? Bool ?? true }
+    static var wide: Bool { UserDefaults.standard.bool(forKey: "wide covers") }        // the lock screen carries on the picture instead of melting into colours
+    static let side = 512
+
+    // A picture with its depth, and the same picture without the things in front
+    struct Layers { var color: CGImage, depth: [UInt8], plate: [UInt8], width: Int, height: Int }      // the plate has its own depth in the fourth number
+
+    // MARK: How near is it?
+
+    private static let lock = NSLock()
+    private static var model: VNCoreMLModel?
+    static func forget() { lock.lock(); model = nil; lock.unlock() }
+    private static let folder: URL = {
+        let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("depth-1")
+        try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+        return f
+    }()
+
+    // Covers of the same album look the same, so the picture itself is the name
+    private static func name(_ c: CGImage) -> String {
+        let b = bytes(c, 32, 32); var h: UInt64 = 14695981039346656037
+        for x in b { h = (h ^ UInt64(x >> 2)) &* 1099511628211 }
+        return String(h, radix: 36)
+    }
+
+    // 0 is far, 1 is near; `side` by `side`
+    static func depth(_ c: CGImage) -> [Float]? {
+        let file = folder.appendingPathComponent(name(c))
+        if let d = try? Data(contentsOf: file), d.count == side * side { return d.map { Float($0) / 255 } }
+        lock.lock(); defer { lock.unlock() }
+        if model == nil {
+            let k = MLModelConfiguration(); k.computeUnits = .cpuAndNeuralEngine
+            guard let u = Bundle.main.url(forResource: "depth", withExtension: "mlmodelc"), let m = try? MLModel(contentsOf: u, configuration: k) else { return nil }
+            model = try? VNCoreMLModel(for: m)
+        }
+        guard let model else { return nil }
+        let ask = VNCoreMLRequest(model: model); ask.imageCropAndScaleOption = .scaleFill
+        guard (try? VNImageRequestHandler(cgImage: c).perform([ask])) != nil, let p = (ask.results?.first as? VNPixelBufferObservation)?.pixelBuffer else { return nil }
+        CVPixelBufferLockBaseAddress(p, .readOnly); defer { CVPixelBufferUnlockBaseAddress(p, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(p) else { return nil }
+        let w = CVPixelBufferGetWidth(p), h = CVPixelBufferGetHeight(p), row = CVPixelBufferGetBytesPerRow(p)
+        var raw = [Float](repeating: 0, count: w * h)
+        switch CVPixelBufferGetPixelFormatType(p) {
+        case kCVPixelFormatType_OneComponent16Half:
+            raw.withUnsafeMutableBytes { r in
+                var a = vImage_Buffer(data: base, height: UInt(h), width: UInt(w), rowBytes: row), b = vImage_Buffer(data: r.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
+                vImageConvert_Planar16FtoPlanarF(&a, &b, 0)
+            }
+        case kCVPixelFormatType_OneComponent32Float: for y in 0..<h { let q = (base + y * row).assumingMemoryBound(to: Float.self); for x in 0..<w { raw[y * w + x] = q[x] } }
+        case kCVPixelFormatType_OneComponent8: for y in 0..<h { let q = (base + y * row).assumingMemoryBound(to: UInt8.self); for x in 0..<w { raw[y * w + x] = Float(q[x]) / 255 } }
+        default: return nil
+        }
+        // From the farthest to the nearest, without a few stray dots
+        let sorted = raw.sorted(), lo = sorted[sorted.count / 50], hi = sorted[sorted.count - 1 - sorted.count / 50]
+        guard hi - lo > 1e-4 else { return nil }
+        var out = [Float](repeating: 0, count: side * side)
+        raw.withUnsafeMutableBytes { r in out.withUnsafeMutableBytes { o in
+            var a = vImage_Buffer(data: r.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), b = vImage_Buffer(data: o.baseAddress!, height: UInt(side), width: UInt(side), rowBytes: side * 4)
+            vImageScale_PlanarF(&a, &b, nil, vImage_Flags(kvImageHighQualityResampling))
+        } }
+        out = out.map { max(0, min(1, ($0 - lo) / (hi - lo))) }
+        try? Data(out.map { UInt8($0 * 255) }).write(to: file, options: .atomic)
+        return out
+    }
+
+    // MARK: Taking the picture apart
+
+    static func bytes(_ c: CGImage, _ w: Int, _ h: Int) -> [UInt8] {
+        var b = [UInt8](repeating: 0, count: w * h * 4)
+        guard let k = CGContext(data: &b, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return b }
+        k.interpolationQuality = .high; k.draw(c, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return b
+    }
+
+    private static func spread(_ d: [Float], _ w: Int, _ h: Int, _ r: Int, near: Bool) -> [Float] {
+        var d = d, out = d; let k = UInt(r * 2 + 1)
+        d.withUnsafeMutableBytes { a in out.withUnsafeMutableBytes { b in
+            var x = vImage_Buffer(data: a.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), y = vImage_Buffer(data: b.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
+            if near { vImageMax_PlanarF(&x, &y, nil, 0, 0, k, k, vImage_Flags(kvImageEdgeExtend)) } else { vImageMin_PlanarF(&x, &y, nil, 0, 0, k, k, vImage_Flags(kvImageEdgeExtend)) }
+        } }
+        return out
+    }
+
+    static func layers(_ color: CGImage, _ depth: [Float], width w: Int = side, height h: Int = side) -> Layers {
+        // Things in front get a slightly wider outline, so their edge isn't left behind
+        let near = spread(depth, w, h, 2, near: true), far = spread(near, w, h, 34, near: false), px = bytes(color, w, h)
+        // What's in front is cut out. Far pixels count most when the holes are filled.
+        var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
+        for i in 0..<w * h {
+            let v = SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), near[i] * 255)
+            let hole = near[i] - far[i] > 0.1, u = 1 - near[i]
+            k[i] = hole ? 0 : 0.002 + u * u * u * u; c[i] = v * k[i]
+        }
+        let filled = fill(c, k, w, h)
+        var plate = [UInt8](repeating: 255, count: w * h * 4)
+        for i in 0..<w * h {
+            let hole = near[i] - far[i] > 0.1
+            let v = hole ? filled[i] : SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), near[i] * 255)
+            for j in 0..<4 { plate[i * 4 + j] = UInt8(max(0, min(255, v[j]))) }
+        }
+        return Layers(color: color, depth: near.map { UInt8($0 * 255) }, plate: plate, width: w, height: h)
+    }
+
+    // Fills holes from around them: smaller and smaller pictures until there's no hole left, then back up
+    private static func fill(_ c: [SIMD4<Float>], _ k: [Float], _ w: Int, _ h: Int) -> [SIMD4<Float>] {
+        if w <= 2 || h <= 2 { return zip(c, k).map { $1 > 0 ? $0 / $1 : .zero } }
+        let a = (w + 1) / 2, b = (h + 1) / 2
+        var c2 = [SIMD4<Float>](repeating: .zero, count: a * b), k2 = [Float](repeating: 0, count: a * b)
+        for y in 0..<h { for x in 0..<w { let i = y * w + x, j = (y / 2) * a + x / 2; c2[j] += c[i]; k2[j] += k[i] } }
+        let small = fill(c2, k2, a, b)
+        var out = [SIMD4<Float>](repeating: .zero, count: w * h)
+        for y in 0..<h {
+            let v = max(0, (Float(y) - 0.5) / 2), y0 = min(b - 1, Int(v)), y1 = min(b - 1, y0 + 1), t = v - Float(y0)
+            for x in 0..<w {
+                let i = y * w + x
+                if k[i] > 0 { out[i] = c[i] / k[i]; continue }
+                let u = max(0, (Float(x) - 0.5) / 2), x0 = min(a - 1, Int(u)), x1 = min(a - 1, x0 + 1), s = u - Float(x0)
+                let top = small[y0 * a + x0] * (1 - s) + small[y0 * a + x1] * s, low = small[y1 * a + x0] * (1 - s) + small[y1 * a + x1] * s
+                out[i] = top * (1 - t) + low * t
+            }
+        }
+        return out
+    }
+
+    static func make(_ cover: UIImage) -> Layers? {
+        guard let c = flat(cover, 1024), let d = depth(c) else { return nil }
+        return layers(c, d)
+    }
+    // Square and not bigger than needed
+    static func flat(_ i: UIImage, _ most: Int) -> CGImage? {
+        guard let c = i.cgImage else { return nil }
+        let n = min(most, max(c.width, c.height)), k = Double(n) / Double(min(c.width, c.height)), w = Double(c.width) * k, h = Double(c.height) * k
+        guard let x = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        x.interpolationQuality = .high; x.draw(c, in: CGRect(x: (Double(n) - w) / 2, y: (Double(n) - h) / 2, width: w, height: h))
+        return x.makeImage()
+    }
+
+    // MARK: A taller picture
+
+    // The cover goes on above and below as its own mirror image, and the further away from it, the softer it gets
+    static func expand(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
+        guard let x = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let n = Double(w), gap = Double(h - w) / 2
+        x.interpolationQuality = .high
+        x.draw(c, in: CGRect(x: 0, y: gap, width: n, height: n))
+        for (edge, clip) in [(gap, CGRect(x: 0, y: 0, width: n, height: gap)), (gap + n, CGRect(x: 0, y: gap + n, width: n, height: gap))] {
+            x.saveGState(); x.clip(to: clip); x.translateBy(x: 0, y: edge * 2); x.scaleBy(x: 1, y: -1); x.draw(c, in: CGRect(x: 0, y: gap, width: n, height: n)); x.restoreGState()
+        }
+        guard let sharp = x.makeImage(), let m = CGContext(data: nil, width: 8, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        // Where it's soft: fully at the ends, not at all in the middle
+        let H = Double(h), at = [0, gap * 0.55, gap, gap + n * 0.1].map { $0 / H }
+        let soft = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: [1, 0.6, 0.22, 0, 0, 0.22, 0.6, 1].map { CGColor(gray: $0, alpha: 1) } as CFArray, locations: at + at.reversed().map { 1 - $0 })!
+        m.drawLinearGradient(soft, start: .zero, end: CGPoint(x: 0, y: H), options: [])
+        guard let mask = m.makeImage() else { return nil }
+        let all = CGRect(x: 0, y: 0, width: w, height: h), i = CIImage(cgImage: sharp)
+        let out = i.clampedToExtent().applyingFilter("CIMaskedVariableBlur", parameters: ["inputMask": CIImage(cgImage: mask).transformed(by: CGAffineTransform(scaleX: n / 8, y: 1)).clampedToExtent(), kCIInputRadiusKey: n * 0.05]).cropped(to: all)
+        return CIContext(options: [.useSoftwareRenderer: Steady.away]).createCGImage(out, from: all) ?? sharp
+    }
+    // The same for the depth
+    static func expand(_ d: [Float], _ w: Int, _ h: Int) -> [Float] {
+        let gap = (h - w) / 2
+        return (0..<h).flatMap { y -> [Float] in var s = y - gap; if s < 0 { s = -s - 1 } else if s >= w { s = 2 * w - 1 - s }; s = max(0, min(w - 1, s)); return Array(d[s * w..<(s + 1) * w]) }
+    }
+    static func makeWide(_ cover: UIImage, _ tall: CGImage) -> Layers? {
+        guard let c = flat(cover, 1024), let d = depth(c) else { return nil }
+        let h = side * tall.height / tall.width
+        return layers(tall, expand(d, side, h), width: side, height: h)
+    }
+}
+
+// MARK: Looking at it from the side
+
+final class Space {
+    static let shared = Space()
+    static let zoom: Float = 1.07                           // a little closer, so the border never shows
+    let device: MTLDevice, queue: MTLCommandQueue, pipe: MTLRenderPipelineState
+
+    struct Scene { let color: MTLTexture, depth: MTLTexture, plate: MTLTexture }
+    private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float }
+
+    private init?() {
+        guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let l = try? d.makeLibrary(source: Space.code, options: nil) else { return nil }
+        let p = MTLRenderPipelineDescriptor(); p.vertexFunction = l.makeFunction(name: "corner"); p.fragmentFunction = l.makeFunction(name: "look"); p.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let s = try? d.makeRenderPipelineState(descriptor: p) else { return nil }
+        device = d; queue = q; pipe = s
+    }
+
+    // For every dot on the screen a line of sight goes into the picture, from near to far, until it meets something.
+    // If it slips in behind the edge of something near, it sees what was filled in there.
+    private static let code = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct Dot { float4 at [[position]]; float2 uv; };
+    struct Look { float2 shift; float zoom; float focus; };
+    vertex Dot corner(uint i [[vertex_id]]) { float2 p = float2((i << 1) & 2, i & 2); Dot d; d.at = float4(p * 2 - 1, 0, 1); d.uv = float2(p.x, 1 - p.y); return d; }
+    fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]]) {
+        constexpr sampler s(filter::linear, address::mirrored_repeat);
+        float2 uv = (in.uv - 0.5) / l.zoom + 0.5;
+        const int steps = 28;
+        float last = 1, lastGap = 0, level = 1, d = 0; float2 p = uv;
+        for (int i = 0; i <= steps; i++) {
+            level = 1 - float(i) / steps;
+            p = uv - l.shift * (level - l.focus);
+            d = depth.sample(s, p).r;
+            if (d >= level) break;
+            last = level; lastGap = level - d;
+        }
+        float over = max(0.0, d - level), t = lastGap + over > 1e-5 ? lastGap / (lastGap + over) : 1;
+        float2 q = uv - l.shift * (mix(last, level, t) - l.focus);
+        float4 front = color.sample(s, q);
+        float pd = plate.sample(s, uv).a;
+        for (int i = 0; i < 3; i++) pd = plate.sample(s, uv - l.shift * (pd - l.focus)).a;
+        float4 back = plate.sample(s, uv - l.shift * (pd - l.focus));
+        return float4(mix(front.rgb, back.rgb, smoothstep(0.07, 0.16, over)), 1);
+    }
+    """
+
+    private func texture(_ b: [UInt8], _ w: Int, _ h: Int, _ f: MTLPixelFormat, _ size: Int) -> MTLTexture? {
+        let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: h, mipmapped: false), x = device.makeTexture(descriptor: t)
+        x?.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: b, bytesPerRow: w * size)
+        return x
+    }
+    func scene(_ l: Deep.Layers) -> Scene? {
+        guard let c = texture(Deep.bytes(l.color, l.color.width, l.color.height), l.color.width, l.color.height, .rgba8Unorm, 4), let d = texture(l.depth, l.width, l.height, .r8Unorm, 1), let p = texture(l.plate, l.width, l.height, .rgba8Unorm, 4) else { return nil }
+        return Scene(color: c, depth: d, plate: p)
+    }
+    func draw(_ s: Scene, _ shift: SIMD2<Float>, _ pass: MTLRenderPassDescriptor, _ b: MTLCommandBuffer) {
+        guard let e = b.makeRenderCommandEncoder(descriptor: pass) else { return }
+        var l = Look(shift: shift, zoom: Space.zoom, focus: 0.4)
+        e.setRenderPipelineState(pipe); e.setFragmentBytes(&l, length: MemoryLayout<Look>.stride, index: 0)
+        e.setFragmentTexture(s.color, index: 0); e.setFragmentTexture(s.depth, index: 1); e.setFragmentTexture(s.plate, index: 2)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
+    }
+    // One picture, for the lock screen's video
+    func picture(_ s: Scene, _ shift: SIMD2<Float>, _ w: Int, _ h: Int) -> CGImage? {
+        let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false); t.usage = .renderTarget; t.storageMode = .shared
+        guard let x = device.makeTexture(descriptor: t), let b = queue.makeCommandBuffer() else { return nil }
+        let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = x; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+        draw(s, shift, p, b); b.commit(); b.waitUntilCompleted()
+        guard b.status == .completed else { return nil }
+        var d = Data(count: w * h * 4); d.withUnsafeMutableBytes { x.getBytes($0.baseAddress!, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0) }
+        return CGDataProvider(data: d as CFData).flatMap { CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
+    }
+    // A loop that begins and ends in the middle
+    static func path(_ t: Double, _ far: Double = 0.045) -> SIMD2<Float> { SIMD2(Float(sin(t * 2 * .pi) * far), Float(sin(t * 4 * .pi) * far * 0.3)) }
+}
+
+// MARK: The cover in the player
+
+// How the iPhone is held, compared with a moment ago
+@MainActor
+final class Tilt {
+    static let shared = Tilt()
+    private let manager = CMMotionManager()
+    private var users = 0, rest: SIMD2<Double>?
+    func start() { users += 1; if users == 1, manager.isDeviceMotionAvailable { rest = nil; manager.deviceMotionUpdateInterval = 1 / 30; manager.startDeviceMotionUpdates() } }
+    func stop() { users = max(0, users - 1); if users == 0 { manager.stopDeviceMotionUpdates() } }
+    var now: SIMD2<Float> {
+        guard let g = manager.deviceMotion?.gravity else { return .zero }
+        let v = SIMD2(g.x, g.y), r = rest ?? v; rest = r + (v - r) * 0.015         // slowly gets used to how you hold it
+        let d = (v - r) * 2.2
+        return SIMD2(Float(max(-1, min(1, d.x))), Float(max(-1, min(1, d.y))))
+    }
+}
+
+final class SpaceView: MTKView, MTKViewDelegate {
+    private let space: Space, scene: Space.Scene
+    private var time = 0.0, last = CACurrentMediaTime(), sway = 0.0
+    var moving = true { didSet { if moving { isPaused = false; last = CACurrentMediaTime() } } }
+    private(set) static var frames = 0                      // for the self test
+
+    init(_ space: Space, _ scene: Space.Scene) {
+        self.space = space; self.scene = scene
+        super.init(frame: .zero, device: space.device)
+        colorPixelFormat = .bgra8Unorm; preferredFramesPerSecond = 30; framebufferOnly = true; isOpaque = true; delegate = self; isUserInteractionEnabled = false
+        contentScaleFactor = min(2, UIScreen.main.scale)
+    }
+    required init(coder: NSCoder) { fatalError() }
+    override func didMoveToWindow() { super.didMoveToWindow(); contentScaleFactor = min(2, UIScreen.main.scale); if window != nil { Tilt.shared.start() } else { Tilt.shared.stop() } }
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func draw(in view: MTKView) {
+        let now = CACurrentMediaTime(), dt = min(0.1, now - last); last = now
+        sway += ((moving ? 1 : 0) - sway) * min(1, dt * 1.6); time += dt
+        guard let pass = currentRenderPassDescriptor, let d = currentDrawable, let b = space.queue.makeCommandBuffer() else { return }
+        let t = Tilt.shared.now, a = Float(sway)
+        space.draw(scene, SIMD2(Float(sin(time * 0.75)) * 0.026 + t.x * 0.03, Float(sin(time * 0.5 + 1)) * 0.011 - t.y * 0.02) * a, pass, b)
+        b.present(d); b.commit(); SpaceView.frames += 1
+        if !moving, sway < 0.004 { isPaused = true }        // the music is paused: stand still and use no power
+    }
+}
+
+struct DeepCover: View {
+    @EnvironmentObject var player: Player
+    @AppStorage("deep covers") private var on = true
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var scene: Space.Scene?
+    @State private var number = 0
+    private struct Box: UIViewRepresentable {
+        let scene: Space.Scene, moving: Bool
+        func makeUIView(context: Context) -> SpaceView { SpaceView(Space.shared!, scene) }
+        func updateUIView(_ v: SpaceView, context: Context) { if v.moving != moving { v.moving = moving } }
+    }
+    var body: some View {
+        Cover(corner: 12)
+            .overlay { if let scene, on, !calm { Box(scene: scene, moving: player.playing).id(number).clipShape(RoundedRectangle(cornerRadius: 12)).transition(.opacity).accessibilityHidden(true) } }
+            .task(id: player.cover.map { ObjectIdentifier($0) }) { await look() }
+            .onChange(of: on) { _ in Task { await look() } }
+    }
+    private func look() async {
+        scene = nil
+        guard on, !calm, !ProcessInfo.processInfo.isLowPowerModeEnabled, let c = player.cover, !Steady.away else { return }
+        let made = await Task.detached(priority: .userInitiated) { () -> Space.Scene? in guard let s = Space.shared, let l = Deep.make(c) else { return nil }; return s.scene(l) }.value
+        guard !Task.isCancelled, player.cover === c, let made else { return }
+        number += 1; withAnimation(.easeInOut(duration: 0.5)) { scene = made }
+    }
+}

@@ -65,6 +65,7 @@ enum PhoneTest {
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("queue") { p.volume = 0; p.start(songs[0], from: songs); await party(p, check); await upNext(p, Array(songs.prefix(5)), check); await browse(p, songs, check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("midnight") { await midnight(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("deep") { await deep(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("calm") { await calm(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("steady") { await steady(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("ears") { await ears(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
@@ -423,6 +424,37 @@ enum PhoneTest {
         let past = TimeCapsule(f); if let x = past.closed { past.throwAway(x) }; past.seal(paper, "hello", now: Date().addingTimeInterval(-800 * 86400)); check(past.closed == nil && past.ready != nil, "capsule: ready when its day has come"); if let x = past.ready { past.open(x) }; check(past.ready == nil && TimeCapsule(f).old.count == 1, "capsule: opened once"); try? FileManager.default.removeItem(at: f)
         post.post(name: tab, object: 2); await wait(1); post.post(name: page, object: "capsule"); await wait(1.5); await shot("g-capsule-new")
         let item = TimeCapsule.shared.seal(paper, "Dear me, I hope the cat is still here."); await wait(1); await shot("g-capsule-closed"); post.post(name: show, object: item); await wait(1.5); await shot("g-capsule-open"); post.post(name: show, object: "no capsule"); TimeCapsule.shared.throwAway(item); post.post(name: page, object: nil); await wait(1)
+    }
+
+    // Covers with depth, and the taller picture for the lock screen
+    static func deep(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        let out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        func save(_ c: CGImage?, _ n: String) { if let c { try? UIImage(cgImage: c).jpegData(compressionQuality: 0.85)?.write(to: out.appendingPathComponent(n + ".jpg")) } }
+        func grey(_ b: [UInt8], _ w: Int, _ h: Int) -> CGImage? { CGDataProvider(data: Data(b) as CFData).flatMap { CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [], provider: $0, decode: nil, shouldInterpolate: false, intent: .defaultIntent) } }
+        check(Space.shared != nil, "deep: the graphics chip understands it")
+        for (i, s) in songs.filter({ $0.artist == "Deep Test" }).enumerated() {
+            guard let space = Space.shared, let cover = await Library.cover(s.url) else { check(false, "deep: no cover"); continue }
+            let t0 = Date(), l = await Task.detached { Deep.make(cover) }.value, t1 = Date()
+            guard let l, let scene = space.scene(l) else { check(false, "deep: no depth for \(s.title)"); continue }
+            let again = Date(); _ = await Task.detached { Deep.make(cover) }.value; let t2 = Date().timeIntervalSince(again)
+            let levels = Set(l.depth.map { $0 / 16 }).count
+            check(levels > 4, "deep: \(s.title) has \(levels) of 16 levels, \(String(format: "%.2f s, %.2f s the second time", t1.timeIntervalSince(t0), t2))")
+            save(grey(l.depth, l.width, l.height), "deep-\(i)-depth"); save(space.picture(scene, .zero, 700, 700), "deep-\(i)-a-middle")
+            save(space.picture(scene, [-0.045, 0.01], 700, 700), "deep-\(i)-b-left"); save(space.picture(scene, [0.045, -0.01], 700, 700), "deep-\(i)-c-right")
+            for (wide, deep) in [(true, true), (true, false), (false, true)] {
+                let t = Date(); guard let k = await Task.detached(operation: { LockArt.Layers(cover, width: 900, wide: wide, deep: deep) }).value, let c = CGContext(data: nil, width: 900, height: 1200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { check(false, "deep: no lock screen"); continue }
+                let t1 = Date(); k.draw(c, 0.25); let t2 = Date(); if i == 0 { say("deep: lock screen wide \(wide) deep \(deep): \(Int(t1.timeIntervalSince(t) * 1000)) ms, then \(Int(t2.timeIntervalSince(t1) * 1000)) ms a picture") }
+                save(c.makeImage(), "lock-\(i)-\(wide ? "wide" : "soft")\(deep ? "-deep" : "")")
+            }
+        }
+        // The real files: one for each look
+        guard let s = songs.first(where: { $0.artist == "Deep Test" }) else { check(false, "deep: no test songs"); return }
+        let d = UserDefaults.standard; var files = Set<String>()
+        for wide in [false, true] { d.set(wide, forKey: "wide covers"); let t = Date(); if let u = await LockArt.video(s) { files.insert(u.lastPathComponent); try? FileManager.default.copyItem(at: u, to: out.appendingPathComponent(wide ? "lock-wide.mp4" : "lock-soft.mp4")) }; say("deep: video in \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); check(await LockArt.still(s, CGSize(width: 900, height: 1200)) != nil, "deep: a still, too") }
+        check(files.count == 2, "deep: every look has a file of its own"); d.set(false, forKey: "wide covers")
+        // In the player: it moves with the music and stands still without
+        p.volume = 0; p.repeats = .one; p.start(s, from: songs); NotificationCenter.default.post(name: openPlayer, object: nil); await wait(6); let a = SpaceView.frames; await wait(3); let b = SpaceView.frames; await shot("h-deep1"); await wait(1.5); await shot("h-deep2")
+        p.halt("test"); await wait(6); let c = SpaceView.frames; await wait(2); check(b - a > 20 && SpaceView.frames == c, "deep: \((b - a) / 3) pictures a second with music, \(SpaceView.frames - c) without"); p.repeats = .off
     }
 
     // How much the app does while another one is on screen and the music plays, with the player left open. The test script
