@@ -54,7 +54,7 @@ enum PhoneTest {
             for s in songs { say("song  \(s.url.lastPathComponent): \(s.title) | \(s.artist) | \(s.fullQualityText) | \(s.losslessText) | atmos \(s.atmosText) | \(s.timeText)") }
             check(songs.count >= 9, "found \(songs.count) songs")
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
-            if CommandLine.arguments.contains("queue") { await upNext(p, Array(songs.prefix(5)), check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("queue") { p.volume = 0; p.start(songs[0], from: songs); await party(p, check); await upNext(p, Array(songs.prefix(5)), check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("ears") { await ears(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             await pieces(p, songs, check)
@@ -328,6 +328,19 @@ enum PhoneTest {
         Timing.shared.nudge(song, 0.5); check(abs((Timing.shared.lyrics(song)?.first?.time ?? 0) - (now.first?.time ?? 0) - 0.5) < 0.01, "ears: and can still be moved by hand"); Timing.shared.nudge(song, nil)
         UserDefaults.standard.set(false, forKey: "tune lyrics"); check(Timing.shared.lyrics(song)?.first?.tuned == false, "ears: the switch turns it off"); UserDefaults.standard.set(true, forKey: "tune lyrics")
         Clean.shared.on = true; await wait(1.5); check(!Karaoke.shared.bleeps.isEmpty, "ears: **** gets bleeped: \(Karaoke.shared.bleeps)"); Clean.shared.on = false; p.repeats = .off
+    }
+
+    // The card after an update and the one party a year
+    static func party(_ p: Player, _ check: @MainActor (Bool, String) -> Void) async {
+        check(WhatsNew.since("1.9.2", now: "1.9.4").map(\.version) == ["1.9.4", "1.9.3"] && WhatsNew.since("1.9.4", now: "1.9.4").isEmpty && WhatsNew.since(nil, now: "1.9.4").count == 6 && WhatsNew.since("1.9.4", now: "1.9.10").isEmpty, "what's new since the last version")
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
+        func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
+        let eve = NewYear.due(at(2026, 12, 31, 23, 59), done: 0, cal), hit = NewYear.due(at(2027, 1, 1, 0, 0), done: 0, cal), morning = NewYear.due(at(2027, 1, 1, 10, 0), done: 2027, cal), later = NewYear.due(at(2027, 1, 2, 0, 0), done: 0, cal)
+        check(eve.year == nil && eve.next == at(2027, 1, 1, 0, 0) && hit.year == 2027 && morning.year == nil && later.year == nil, "new year: at midnight, once")
+        NotificationCenter.default.post(name: show, object: "news"); await wait(1.5); await shot("d-news"); NotificationCenter.default.post(name: show, object: "no news"); await wait(1.2)
+        NewYear.shared.party(2027); await wait(2.6); await shot("d-party"); NewYear.shared.stop(); await wait(1)
+        NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5); NewYear.shared.party(2027); await wait(2.2); await shot("d-party-player"); NewYear.shared.stop(); await wait(0.8); check(NewYear.shared.year == nil, "new year: and then it's over")
+        NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
     }
 
     // Siri, places and photo cards

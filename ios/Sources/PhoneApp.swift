@@ -23,6 +23,9 @@ struct RootView: View {
     @EnvironmentObject var player: Player
     @State private var open = false
     @State private var tabNumber = 0
+    @State private var news: News?
+    private struct News: Identifiable { let id = UUID(), entries: [WhatsNew.Entry], first: Bool }
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         TabView(selection: $tabNumber) {
@@ -31,7 +34,21 @@ struct RootView: View {
             tab(NavigationStack { Playlists() }).tabItem { Label("Playlists", systemImage: "music.note.list") }.tag(1)
             tab(NavigationStack { ReplayHome() }).tabItem { Label("Replay", systemImage: "chart.bar.fill") }.tag(2)
         }
+        .overlay { if !open { Confetti() } }
         .fullScreenCover(isPresented: $open) { NowPlaying() }
+        .sheet(item: $news) { WhatsNew(entries: $0.entries, first: $0.first).overlay { Confetti() } }
+        .task {
+            // Not over a party, and not in the self test
+            guard !CommandLine.arguments.contains("--selftest") else { return }
+            let old = UserDefaults.standard.string(forKey: "seen version"), new = old == nil && History.shared.listens.isEmpty, list = WhatsNew.since(old)
+            WhatsNew.seen()
+            guard !list.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            while NewYear.shared.year != nil { try? await Task.sleep(nanoseconds: 500_000_000) }
+            news = News(entries: list, first: new)
+        }
+        .task { if !CommandLine.arguments.contains("--selftest") { NewYear.shared.check() } }
+        .onChange(of: phase) { p in if p == .active, !CommandLine.arguments.contains("--selftest") { NewYear.shared.check() } }
         .onChange(of: player.current) { _ in
             LockArt.prepare(player)                          // only possible while the app is open, so the next few are made ahead
         }
@@ -39,6 +56,7 @@ struct RootView: View {
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.openPlayer)) { _ in open = true }
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.closePlayer)) { _ in open = false }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if n.object as? String == "news" { news = News(entries: WhatsNew.since(nil), first: false) } else if n.object as? String == "no news" { news = nil } }
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.tab)) { n in tabNumber = n.object as? Int ?? 0 }
         #endif
     }

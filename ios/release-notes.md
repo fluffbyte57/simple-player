@@ -1,6 +1,12 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.2**
+**New in 1.9.3**
+- **Edit in Up Next works.** The red buttons used to twitch in and out while music played. The cause was the song's clock: it redrew the whole player ten times a second. Now only the progress bar listens to it, which also saves some battery.
+- **Lyrics of Dolby Atmos songs are on time.** Atmos versions often have a longer intro than the stereo version the lyrics were made for. If you have both, the app compares them once and moves the lyrics. That happens by itself after you open the app.
+- **Lyric timing** under **...** moves the lyrics of a song earlier or later by hand.
+- **The ... menu fits on the screen again.** Crossfade has a menu of its own.
+
+**From 1.9.2**
 - **Up Next stays still now.** While music played, the player behind it kept redrawing the list right under your finger, so swiping a song away was jumpy. The list is a screen of its own now.
 
 **From 1.9.1**

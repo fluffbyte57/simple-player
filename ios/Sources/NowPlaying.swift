@@ -66,6 +66,7 @@ struct NowPlaying: View {
             }.padding(.horizontal, 20).padding(.bottom, 14)
         }
         .foregroundColor(.primary)
+        .overlay { Confetti() }
         .background(CoverGlow())
         .sheet(item: $artist) { a in NavigationStack { ArtistPage(name: a.name).navigationDestination(for: Smart.self) { SongList(list: nil, smart: $0) }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { artist = nil } } } } }
         .sheet(item: $card) { LyricSheet($0) }

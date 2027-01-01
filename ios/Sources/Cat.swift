@@ -25,7 +25,7 @@ struct Cat: View {
             let x = max(Cat.size.width / 2, min(w - Cat.size.width / 2, 14 + (w - 28) * part))
             TimelineView(.animation(minimumInterval: 1 / 30, paused: calm)) { now in
                 let t = now.date.timeIntervalSinceReferenceDate, up = now.date.timeIntervalSince(jumped)
-                Canvas { c, _ in Cat.draw(c, karaoke.bleeping(player.av.currentTime().seconds) && player.playing ? .shocked : mood, t, beat, asleep: bed.on, sings: karaoke.on) }
+                Canvas { c, _ in Cat.draw(c, karaoke.bleeping(player.av.currentTime().seconds) && player.playing ? .shocked : mood, t, beat, asleep: bed.on, sings: karaoke.on, party: NewYear.today && !bed.on) }
                     .offset(y: up < 0.45 && !calm ? -22 * sin(up / 0.45 * .pi) : 0)
             }
             .frame(width: Cat.size.width, height: Cat.size.height).contentShape(Rectangle())
@@ -91,7 +91,7 @@ struct Cat: View {
 
     // MARK: Drawing
 
-    static func draw(_ c: GraphicsContext, _ mood: Mood, _ t: Double, _ beat: Double, asleep: Bool, sings: Bool = false) {
+    static func draw(_ c: GraphicsContext, _ mood: Mood, _ t: Double, _ beat: Double, asleep: Bool, sings: Bool = false, party: Bool = false) {
         let cream = Color(0xF6EFE6), shade = Color(0xE3D5C5), patch = Color(0xE9A876), pink = Color(0xF0A3A0), ink = Color(0x2B2320), orange = Color(0xF47B45), shine = Color(0xFFB48C)
         let nap = mood == .nap, breath = sin(t * 1.6), ground = 56.0
         func oval(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Path { Path(ellipseIn: CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h)) }
@@ -149,6 +149,14 @@ struct Cat: View {
             h.fill(line { q in q.move(to: CGPoint(x: -12, y: -10)); q.addQuadCurve(to: CGPoint(x: 19, y: -20 + breath), control: CGPoint(x: -2, y: -29)); q.addQuadCurve(to: CGPoint(x: 11, y: -11), control: CGPoint(x: 12, y: -18)); q.closeSubpath() }, with: .color(Color(0x5B7BD5)))
             h.fill(Path(roundedRect: CGRect(x: -14, y: -13, width: 27, height: 5.2), cornerRadius: 2.6), with: .color(.white))
             h.fill(oval(20, -19 + breath, 6, 6), with: .color(.white))
+        }
+        // Once a year
+        if party {
+            let hat = line { q in q.move(to: CGPoint(x: -8.5, y: -11)); q.addLine(to: CGPoint(x: 1, y: -33)); q.addLine(to: CGPoint(x: 9, y: -11)); q.addQuadCurve(to: CGPoint(x: -8.5, y: -11), control: CGPoint(x: 0, y: -8)) }
+            h.fill(hat, with: .color(Color(0x7C66DC)))
+            var k = h; k.clip(to: hat)
+            for (i, x) in [0xEDB24C, 0xFFFFFF, 0xE5484D].enumerated() { let y = -13.5 - Double(i) * 6.2; k.stroke(line { q in q.move(to: CGPoint(x: -12, y: y)); q.addLine(to: CGPoint(x: 12, y: y - 3.5)) }, with: .color(Color(x)), lineWidth: 2.2) }
+            h.fill(oval(1, -33, 6, 6), with: .color(Color(0xEDB24C)))
         }
         if nap {
             for i in 0..<3 {
