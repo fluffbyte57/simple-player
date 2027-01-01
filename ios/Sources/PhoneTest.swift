@@ -246,8 +246,8 @@ enum PhoneTest {
         await Explicit.shared.refresh(p.library)
         check(Explicit.shared.has(s) && Explicit.shared.songs.count == 2, "songs with an E: \(Explicit.shared.songs.sorted())")
         // For real
-        Clean.shared.on = true; p.start(s, from: songs); await wait(1.5)
-        check(p.lyrics?[1].text.contains("s***") == true && p.av.currentItem?.audioMix != nil && Karaoke.shared.backing.calls > 3 && Karaoke.shared.bleeps.count == 1, "bleeping is on for this song, tapped \(Karaoke.shared.backing.calls) times")
+        Clean.shared.on = true; p.start(s, from: songs); await wait(1.5); let soon = Karaoke.shared.backing.calls; for _ in 0..<30 where Karaoke.shared.backing.calls <= 3 { await wait(0.2) }
+        check(p.lyrics?[1].text.contains("s***") == true && p.av.currentItem?.audioMix != nil && Karaoke.shared.backing.calls > 3 && Karaoke.shared.bleeps.count == 1, "bleeping is on for this song, tapped \(soon) times at first and \(Karaoke.shared.backing.calls) now, in the sound: \(p.av.currentItem?.audioMix != nil), playing \(p.playing) at \(p.av.currentTime().seconds) s, \(Karaoke.shared.bleeps.count) places, starred \(p.lyrics?[1].text.contains("s***") == true)")
         NotificationCenter.default.post(name: show, object: "Lyrics"); p.seek(Karaoke.shared.bleeps.first?.lowerBound ?? 5); await wait(0.8); p.halt("test"); await wait(0.6); await shot("a-bleep"); NotificationCenter.default.post(name: show, object: "Cover")
         p.start(songs.first { $0.url.lastPathComponent.hasPrefix("13") } ?? s, from: songs); await wait(1); check(p.av.currentItem?.audioMix == nil, "songs without swears are left alone")
         UserDefaults.standard.set(false, forKey: "bleep"); await wait(0.5); check(!Clean.shared.on, "the switch in the Settings app works"); p.start(s, from: songs); await wait(1)
@@ -431,7 +431,7 @@ enum PhoneTest {
         guard Karaoke.blocked() == nil, songs.contains(where: { $0.url.lastPathComponent.hasPrefix("20") }) else { check(false, "steady: nothing to listen to"); return }
         let words = songs.filter { s in ["11", "12", "18", "20", "21"].contains { s.url.lastPathComponent.hasPrefix($0) } }; p.repeats = .off; var most = 0
         for _ in 0..<3 { for s in words { p.start(s, from: words); for _ in 0..<9 { await wait(0.2); most = max(most, Ears.running.withLock { $0 }) } } }
-        for _ in 0..<60 { await wait(0.25); most = max(most, Ears.running.withLock { $0 }) }; let now = Ears.running.withLock { $0 }; check(now <= 1 && most <= 2, "steady: skipping 15 songs leaves \(now) at work, \(most) at most")
+        for _ in 0..<60 { await wait(0.25); most = max(most, Ears.running.withLock { $0 }) }; let now = Ears.running.withLock { $0 }; check(now <= 1 && most <= 1, "steady: skipping 15 songs leaves \(now) at work, \(most) at most")
         // How busy is it? Time spent by all processors, in a minute of the real thing
         func busy() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         func share(_ away: Bool) async -> Double { Steady.pretend(away: away); await wait(4); let a = busy(), t = Date(); await wait(40); return (busy() - a) / Date().timeIntervalSince(t) }

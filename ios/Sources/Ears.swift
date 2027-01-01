@@ -81,6 +81,8 @@ final class Ears: ObservableObject {
                 if Task.isCancelled { return }
                 let shift = Timing.shared.found(s)
                 guard self.heard(s).map({ $0.part == true }) ?? true, let raw = Lyrics.forSong(s.url)?.moved(shift), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { continue }
+                // The one before may still be finishing its last few seconds
+                while Ears.running.withLock({ $0 }) > 0 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return } }
                 self.busy = true
                 // The first lines don't wait for the end of the song
                 let early: @Sendable (Heard) async -> Void = { h in
