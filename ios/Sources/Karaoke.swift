@@ -135,14 +135,20 @@ final class Karaoke: ObservableObject {
         Clean.shared.changed = { [weak self] in self?.player?.readLyrics(); self?.next() }
         Timing.shared.watch(p)
         // The lyrics moved a little: the bleeps move along, without starting karaoke over
+        Ears.shared.changed = { Timing.shared.changed?() }
         Timing.shared.changed = { [weak self] in
             guard let self, let p = self.player else { return }
             p.readLyrics()
             guard Clean.shared.on, let s = p.current else { return }
-            if self.bleeps.isEmpty { self.next() } else { self.bleeps = Swears.bleeps(Timing.shared.lyrics(s) ?? [], careful: Clean.shared.careful); self.backing.bleep(self.bleeps) }
+            if self.bleeps.isEmpty { self.next() } else { self.bleeps = self.beeps(s); self.backing.bleep(self.bleeps) }
         }
     }
     private var following: AnyCancellable?
+    // The swears in the lyrics, and the ones that are only heard
+    private func beeps(_ s: Song) -> [ClosedRange<Double>] {
+        let hand = Timing.shared.hand(s)
+        return Swears.join(Swears.bleeps(Timing.shared.lyrics(s) ?? [], careful: Clean.shared.careful) + Ears.shared.swears(s).map { max(0, $0.lowerBound + hand - 0.08)...max(0.2, $0.upperBound + hand + 0.08) })
+    }
     private(set) var bleeps: [ClosedRange<Double>] = []
     func bleeping(_ t: Double) -> Bool { bleeps.contains { $0.contains(t) } }
 
@@ -172,7 +178,8 @@ final class Karaoke: ObservableObject {
         work?.cancel(); ready = false; bleeps = []
         guard let p = player, let song = p.current, let item = p.av.currentItem else { return }
         backing = Backing(); backing.balance(balance)
-        if Clean.shared.on { bleeps = Swears.bleeps(Timing.shared.lyrics(song) ?? [], careful: Clean.shared.careful); backing.bleep(bleeps) }
+        if Clean.shared.on { bleeps = beeps(song); backing.bleep(bleeps) }
+        Ears.shared.listen(p)
         guard on || !bleeps.isEmpty else { p.tailMade = nil; if item.audioMix != nil { item.audioMix = nil }; return }
         p.tailMade = { [weak self] item in
             guard let backing = self?.backing else { return }

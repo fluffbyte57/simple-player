@@ -55,6 +55,7 @@ enum PhoneTest {
             check(songs.count >= 9, "found \(songs.count) songs")
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("queue") { await upNext(p, Array(songs.prefix(5)), check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("ears") { await ears(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             await pieces(p, songs, check)
             for name in ["06 surround.m4a", "07 raw.ec3"] {
@@ -295,6 +296,38 @@ enum PhoneTest {
         NotificationCenter.default.post(name: show, object: "edit"); await wait(1.5); let held = Shaking.inset(), s2 = Shaking(); await wait(2); let (way2, _) = s2.stop(); nag.invalidate()
         say("queue: with the player drawn all the time, the rows are at \(Int(held)) and moved \(Int(way2)) points")
         NotificationCenter.default.post(name: show, object: "queue"); await wait(1); p.repeats = .off
+    }
+
+    // Listening to the singer: is a word closer to where it's really said than before?
+    static func ears(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        struct Truth: Codable { let words: [[Double]], hidden: Double }
+        let root = Playlist.music
+        guard let song = songs.first(where: { $0.url.lastPathComponent.hasPrefix("20") }), let raw = Lyrics.forSong(song.url), let d = try? Data(contentsOf: root.appendingPathComponent("test-voice.json")), let truth = try? JSONDecoder().decode(Truth.self, from: d) else { check(false, "ears: no spoken song"); return }
+        func off(_ lines: [LyricLine]) -> (mean: Double, worst: Double, near: Int, all: Int) {
+            var e: [Double] = []; for (l, t) in zip(lines, truth.words) { for (i, w) in l.words.enumerated() where i * 2 < t.count { e.append(abs(w.start - t[i * 2])) } }
+            return (e.reduce(0, +) / Double(max(1, e.count)), e.max() ?? 9, e.filter { $0 < 0.1 }.count, e.count)
+        }
+        func text(_ o: (mean: Double, worst: Double, near: Int, all: Int)) -> String { String(format: "%.0f ms off on average, %.0f at worst, %d of %d within 0.1 s", o.mean * 1000, o.worst * 1000, o.near, o.all) }
+        let before = off(raw); say("ears: guessed from the lines: \(text(before))")
+        check(Swears.has("****") && Swears.has("****,") && Swears.has("**") && !Swears.has("*") && Swears.has("f***") && !Swears.has("star*"), "ears: **** is a swear")
+        // The voice alone, then the voice as the karaoke model hears it
+        for (name, file) in [("clean voice", "test-voice.m4a"), ("whole song", "")] {
+            let began = Date(); var voice: [Float]?
+            if file.isEmpty { let u = song.url, n = song.duration; voice = await Task.detached { () -> [Float]? in guard let m = Karaoke.make(.model) else { return nil }; return await Ears.voice(u, n, m) }.value } else { voice = await Samples.read(root.appendingPathComponent(file), rate: Unmix.rate) }
+            guard let voice else { check(false, "ears: no voice from the \(name)"); continue }
+            let apart = Date().timeIntervalSince(began), h = await Task.detached { await Ears.work(voice, raw, "") }.value, after = off(Ears.apply(h, raw))
+            check(after.mean < before.mean * 0.5 && after.mean < 0.12 && h.lines.allSatisfy { !$0.isEmpty }, "ears, \(name): \(text(after)); \(h.recognized) of \(h.words) words recognized, \(Int(apart)) s for the voice, \(String(format: "%.1f", Date().timeIntervalSince(began) - apart)) s for the words")
+            let real = truth.words[2][8]...truth.words[2][9], beeps = Swears.bleeps(Ears.apply(h, raw), careful: false), old = Swears.bleeps(raw, careful: false)
+            check(beeps.count == 1 && beeps[0].lowerBound < real.lowerBound + 0.03 && beeps[0].upperBound > real.upperBound - 0.05 && beeps[0].upperBound - beeps[0].lowerBound < 1, "ears, \(name): the bleep covers the word: \(beeps) for \(real), before \(old)")
+            say("ears, \(name): swears that aren't in the lyrics: \(h.swears), there is one at \(truth.hidden)")
+        }
+        // And in the app itself
+        UserDefaults.standard.set(true, forKey: "tune lyrics"); p.volume = 0; p.repeats = .one; p.start(song, from: [song])
+        for _ in 0..<400 where Ears.shared.heard(song) == nil { await wait(0.5) }
+        let now = p.lyrics ?? []; check(Ears.shared.heard(song) != nil && now.first?.tuned == true && off(now).mean < before.mean * 0.5, "ears: the lyrics on the screen move by themselves: \(text(off(now)))")
+        Timing.shared.nudge(song, 0.5); check(abs((Timing.shared.lyrics(song)?.first?.time ?? 0) - (now.first?.time ?? 0) - 0.5) < 0.01, "ears: and can still be moved by hand"); Timing.shared.nudge(song, nil)
+        UserDefaults.standard.set(false, forKey: "tune lyrics"); check(Timing.shared.lyrics(song)?.first?.tuned == false, "ears: the switch turns it off"); UserDefaults.standard.set(true, forKey: "tune lyrics")
+        Clean.shared.on = true; await wait(1.5); check(!Karaoke.shared.bleeps.isEmpty, "ears: **** gets bleeped: \(Karaoke.shared.bleeps)"); Clean.shared.on = false; p.repeats = .off
     }
 
     // Siri, places and photo cards

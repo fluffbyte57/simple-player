@@ -1,0 +1,297 @@
+import Accelerate
+import AVFoundation
+import NaturalLanguage
+import Speech
+import SwiftUI
+
+// Most lyrics only say when a line starts. This listens to the singer to find out when each word is sung: the karaoke
+// model takes the voice out of the song, then every word gets the moment that fits both the sound and the pace of the
+// line. On iOS 26 the iPhone's own speech recognition helps. It happens once per song, and only on this iPhone.
+@MainActor
+final class Ears: ObservableObject {
+    static let shared = Ears()
+    nonisolated static let version = 1
+    struct Heard: Codable {
+        var version: Int, stamp: String
+        var lines: [[Double]]                           // start and end of every word, one list for each line; empty where nothing was heard
+        var swears: [[Double]]                          // heard, but not written in the lyrics
+        var recognized = 0, words = 0
+    }
+    @Published private(set) var busy = false
+    private var cache: [String: Heard] = [:], none = Set<String>(), work: Task<Void, Never>?, at = ""
+    var changed: (() -> Void)?
+    private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("heard")
+    static var wanted: Bool { UserDefaults.standard.object(forKey: "tune lyrics") as? Bool ?? true }
+
+    // MARK: What's known already
+
+    private func file(_ s: Song) -> URL { folder.appendingPathComponent(Ears.name(Playlist.short(s.id)) + ".json") }
+    nonisolated static func name(_ s: String) -> String { var h: UInt64 = 14695981039346656037; for b in s.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }; return String(h, radix: 36) }
+    nonisolated static func stamp(_ s: Song) -> String {
+        func size(_ u: URL) -> Int { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int ?? 0 }
+        return "\(size(s.url)) \(size(s.url.deletingPathExtension().appendingPathExtension("lrc")))"
+    }
+    func heard(_ s: Song) -> Heard? {
+        if let h = cache[s.id] { return h }
+        if none.contains(s.id) { return nil }
+        guard let d = try? Data(contentsOf: file(s)), let h = try? JSONDecoder().decode(Heard.self, from: d), h.version == Ears.version, h.stamp == Ears.stamp(s) else { none.insert(s.id); return nil }
+        cache[s.id] = h
+        return h
+    }
+    private func keep(_ h: Heard, _ s: Song) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(h).write(to: file(s), options: .atomic)
+        cache[s.id] = h; none.remove(s.id)
+        UserDefaults.standard.set("\(s.title.prefix(30)): \(h.lines.filter { !$0.isEmpty }.count) lines, \(h.recognized) of \(h.words) words recognized", forKey: "heard last")
+    }
+    func lines(_ s: Song, _ raw: [LyricLine]) -> [LyricLine]? { Ears.wanted ? heard(s).map { Ears.apply($0, raw) } : nil }
+    func swears(_ s: Song) -> [ClosedRange<Double>] { Ears.wanted ? heard(s)?.swears.filter { $0.count == 2 && $0[0] < $0[1] }.map { $0[0]...$0[1] } ?? [] : [] }
+
+    nonisolated static func apply(_ h: Heard, _ raw: [LyricLine]) -> [LyricLine] {
+        guard h.lines.count == raw.count else { return raw }
+        return raw.enumerated().map { n, l in
+            let t = h.lines[n]
+            guard !t.isEmpty, t.count == l.words.count * 2 else { return l }
+            return LyricLine(id: l.id, time: t[0], text: l.text, words: l.words.enumerated().map { .init(text: $0.element.text, start: t[$0.offset * 2], end: t[$0.offset * 2 + 1], glued: $0.element.glued) }, exact: l.exact, tuned: true)
+        }
+    }
+
+    // MARK: Listening
+
+    // The song that's playing, and then the one after it
+    func listen(_ p: Player) {
+        let songs = [p.current, p.upNext.first?.song].compactMap { $0 }
+        guard songs.first?.id != at || work == nil else { return }
+        at = songs.first?.id ?? ""; work?.cancel(); busy = false
+        guard Ears.wanted else { return }
+        work = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)                    // the music comes first
+            for s in songs {
+                guard let self, !Task.isCancelled else { return }
+                if self.heard(s) != nil || s.duration > 900 { continue }
+                while Karaoke.shared.on { try? await Task.sleep(nanoseconds: 2_000_000_000); if Task.isCancelled { return } }      // that needs the same chip
+                guard Karaoke.blocked() == nil, let raw = Lyrics.forSong(s.url)?.moved(Timing.shared.found(s)), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { continue }
+                self.busy = true
+                let h = await Task.detached(priority: .utility) { () -> Heard? in
+                    guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model) else { return nil }
+                    return await Ears.work(voice, raw, Ears.stamp(s))
+                }.value
+                self.busy = false
+                if Task.isCancelled { return }
+                if let h { self.keep(h, s); if p.current == s { self.changed?() } }
+            }
+        }
+    }
+
+    // Only the singer, in mono
+    nonisolated static func voice(_ url: URL, _ length: Double, _ model: any VoiceRemover) async -> [Float]? {
+        var out: [Float] = []; out.reserveCapacity(Int(length * Unmix.rate))
+        var i = 0
+        while Double(i * model.step) / Unmix.rate < length {
+            if Task.isCancelled { return nil }
+            if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled { return nil }
+            let from = i * model.step - model.edge, first = max(0, from)
+            guard let s = await Samples.read(url, from: Double(first) / Unmix.rate, length: Double(model.chunk + from - first) / Unmix.rate, rate: Unmix.rate, channels: 2) else { if i > 0 { break }; return nil }
+            func side(_ c: Int) -> [Float] { (0..<model.chunk).map { let j = (from + $0 - first) * 2 + c; return from + $0 >= 0 && j < s.count ? s[j] : 0 } }
+            let song = [side(0), side(1)]
+            guard let music = try? model.run(song) else { return nil }
+            for j in model.edge..<model.edge + model.step { out.append((song[0][j] - music[0][j] + song[1][j] - music[1][j]) / 2) }
+            i += 1
+        }
+        return out
+    }
+
+    nonisolated static func work(_ voice: [Float], _ raw: [LyricLine], _ stamp: String) async -> Heard {
+        let sound = Sound(voice), said = await Recognizer.words(voice, raw.map(\.text).joined(separator: "\n"))
+        let marks = match(said, raw)
+        var lines = [[Double]](repeating: [], count: raw.count)
+        for (n, l) in raw.enumerated() where !l.words.isEmpty && !l.exact {
+            let start = l.words[0].start, next = raw[(n + 1)...].first { ($0.words.first?.start ?? $0.time ?? 0) > start + 0.3 }.flatMap { $0.words.first?.start ?? $0.time } ?? l.words.last!.end + 2
+            // A line and its translation share a moment; only the first is sung
+            if n > 0, let b = raw[n - 1].time, abs(b - start) < 0.05 { continue }
+            lines[n] = place(l, next, sound, marks[n] ?? [:]) ?? []
+        }
+        // No line begins before the one above it is over
+        var before = -1.0
+        for n in lines.indices where !lines[n].isEmpty { if lines[n][0] < before { lines[n] = [] } else { before = lines[n][0] } }
+        // Swears that are sung but not written down
+        let known = raw.indices.flatMap { n in raw[n].words.enumerated().filter { Swears.has($0.element.text) }.map { lines[n].isEmpty ? $0.element.start : lines[n][$0.offset * 2] } }
+        let extra = said.filter { w in w.sure > 0.35 && Swears.has(w.text) && !known.contains { abs($0 - w.start) < 0.7 } }.map { [$0.start, max($0.end, $0.start + 0.2)] }
+        return Heard(version: version, stamp: stamp, lines: lines, swears: extra, recognized: marks.values.reduce(0) { $0 + $1.count }, words: raw.reduce(0) { $0 + $1.words.count })
+    }
+
+    // MARK: The sound of the voice, a hundred times a second
+
+    struct Sound {
+        var loud: [Float] = []                          // 0 to 1
+        var hit: [Float] = []                           // a new syllable seems to begin, 0 to 1
+        var on: [Bool] = []                             // somebody is singing
+        var sum: [Int] = [0]                            // how long in all, up to here
+
+        init(_ v: [Float], rate: Double = Unmix.rate) {
+            let step = Int(rate / 100), n = v.count / step
+            guard n > 20 else { return }
+            let cut: [Float] = [220, 900, 2600, 7000].map { 1 - exp(-2 * .pi * $0 / Float(rate)) }
+            var low = [Float](repeating: 0, count: 4), bands = [[Float]](repeating: [Float](repeating: 0, count: n), count: 3)
+            for i in 0..<n {
+                var e: (Float, Float, Float) = (0, 0, 0)
+                for j in i * step..<(i + 1) * step {
+                    for k in 0..<4 { low[k] += cut[k] * (v[j] - low[k]) }
+                    let a = low[1] - low[0], b = low[2] - low[1], c = low[3] - low[2]
+                    e.0 += a * a; e.1 += b * b; e.2 += c * c
+                }
+                bands[0][i] = e.0 / Float(step); bands[1][i] = e.1 / Float(step); bands[2][i] = e.2 / Float(step)
+            }
+            let all = (0..<n).map { (bands[0][$0] + bands[1][$0] + bands[2][$0]).squareRoot() }, top = max(1e-5, all.sorted()[Int(Double(n) * 0.95)])
+            loud = all.map { min(1, $0 / top) }
+            // Louder than a moment ago, in any part of the sound. A consonant shows in the top, a vowel in the middle.
+            let floor = top * top * 1e-4
+            var h = [Float](repeating: 0, count: n)
+            for b in bands {
+                let l = b.map { log10($0 + floor) }
+                for i in 4..<n { h[i] += max(0, (l[i] + l[i - 1]) / 2 - (l[i - 3] + l[i - 4]) / 2) }
+            }
+            let strong = max(0.05, h.sorted()[Int(Double(n) * 0.97)])
+            // Only the peaks, moved to where the rise begins
+            hit = [Float](repeating: 0, count: n)
+            for i in 3..<n - 3 where h[i] > 0.15 * strong && h[i] >= h[i - 1] && h[i] >= h[i + 1] && h[i] >= h[i - 2] && h[i] >= h[i + 2] {
+                let p = min(1, h[i] / strong), o = max(0, i - 2)
+                hit[o] = max(hit[o], p); if o > 0 { hit[o - 1] = max(hit[o - 1], p * 0.8) }; hit[o + 1] = max(hit[o + 1], p * 0.8)
+            }
+            on = loud.map { $0 > 0.06 }
+            // Gaps as short as a "t" don't end the singing, and a click isn't a voice
+            func fill(_ value: Bool, _ most: Int) { var i = 0; while i < n { if on[i] == value { var j = i; while j < n, on[j] == value { j += 1 }; if j - i < most, i > 0, j < n { for k in i..<j { on[k] = !value } }; i = j } else { i += 1 } } }
+            fill(false, 9); fill(true, 5)
+            for x in on { sum.append(sum.last! + (x ? 1 : 0)) }
+        }
+        func sung(_ a: Int, _ b: Int) -> Int { let n = on.count; return sum[min(n, max(0, b))] - sum[min(n, max(0, a))] }
+    }
+
+    // MARK: Finding the words of one line
+
+    // Every word may begin at any moment of its line. Cheap is: where a syllable begins, about as long as the word should
+    // take, and close to where the speech recognition heard it. The cheapest way through the whole line wins.
+    nonisolated static func place(_ l: LyricLine, _ next: Double, _ s: Sound, _ marks: [Int: Double]) -> [Double]? {
+        let n = l.words.count, grid = 2                                          // steps of 0.02 seconds
+        let start = l.words[0].start, a = max(0, Int((start - 0.5) * 100)), b = min(s.on.count - 1, Int(min(next + 0.25, start + 24) * 100))
+        guard b - a > 30, s.sung(a, b) > max(12, n * 4) else { return nil }
+        let size = (b - a) / grid, guess = l.words.map { max(0.06, $0.end - $0.start) }
+        guard size > n + 2 else { return nil }
+        // How much is really sung between the line's start and the next one says something about the pace
+        let whole = guess.reduce(0, +), voiced = Double(s.sung(Int(start * 100), Int(next * 100))) / 100
+        var best: (cost: Double, at: [Int]) = (.infinity, [])
+        for pace in [0.65, 0.8, 1, 1.2, 1.45] {
+            let wish = guess.map { $0 * pace }, off = log(pace * whole / max(0.3, min(voiced, whole * 1.6)))
+            func begin(_ k: Int, _ i: Int) -> Double {
+                let f = a + i * grid
+                var c = -1.1 * Double(max(s.hit[f], s.hit[min(b, f + 1)]))
+                if !s.on[min(b, f + 3)] { c += 1.2 }                                  // nobody is singing here
+                else if !s.on[max(0, f - 4)] { c -= 0.25 }                            // after a breath
+                if let m = marks[k] { let d = (Double(f) / 100 - m) / 0.09; c += min(4, d * d * 0.5) }
+                return c
+            }
+            var cost = (0..<size).map { i -> Double in let d = (Double(a + i * grid) / 100 - start) / 0.22; return begin(0, i) + min(6, d * d * 0.45) }
+            var from = [[Int]]()
+            for k in 1..<max(1, n) {
+                var new = [Double](repeating: .infinity, count: size), back = [Int](repeating: 0, count: size)
+                let w = wish[k - 1], far = min(size, Int(max(0.9, w * 3.2) * 100) / grid + 60)
+                for i in k * 2..<size {
+                    let here = begin(k, i)
+                    var low = Double.infinity, who = 0
+                    for j in max(0, i - far)..<i - 1 where cost[j] < low + 2 {
+                        // Silence hardly counts: a pause isn't part of the word
+                        let raw = Double((i - j) * grid) / 100, sung = Double(s.sung(a + j * grid, a + i * grid)) / 100, d = log(max(0.04, sung + 0.2 * (raw - sung)) / w), c = cost[j] + 1.5 * d * d
+                        if c < low { low = c; who = j }
+                    }
+                    new[i] = low + here; back[i] = who
+                }
+                cost = new; from.append(back)
+            }
+            // The last word still needs time before the next line
+            for i in 0..<size where cost[i] < .infinity { let left = Double(s.sung(a + i * grid, min(b, Int(next * 100)))) / 100, d = log(max(0.04, left) / max(0.08, wish[n - 1])); cost[i] += left < wish[n - 1] ? 1.2 * d * d : 0.25 * d * d }
+            guard let end = cost.indices.min(by: { cost[$0] < cost[$1] }), cost[end] < .infinity else { continue }
+            let total = cost[end] + 1.6 * off * off
+            if total < best.cost { var at = [end]; for b in from.reversed() { at.append(b[at.last!]) }; best = (total, at.reversed()) }
+        }
+        guard best.at.count == n else { return nil }
+        var out: [Double] = []
+        for k in 0..<n {
+            let f = a + best.at[k] * grid, stop = k + 1 < n ? a + best.at[k + 1] * grid : min(s.on.count - 1, Int(next * 100) + 10)
+            // It ends with the next word, or when the voice does
+            var e = stop; while e > f + 8, !s.on[e - 1] { e -= 1 }
+            if k + 1 == n { var g = f + 8; while g < stop { if !s.on[g], s.sung(g, g + 25) < 4 { break }; g += 1 }; e = min(e, g) }
+            out += [Double(f) / 100, max(Double(f) / 100 + 0.08, Double(e) / 100)]
+        }
+        return out
+    }
+
+    // MARK: Which recognized word is which
+
+    struct Said: Sendable { let text: String, start: Double, end: Double, sure: Double }
+    nonisolated static func match(_ said: [Said], _ raw: [LyricLine]) -> [Int: [Int: Double]] {
+        struct Spot { let line: Int, word: Int, text: [UInt8], stars: Bool, at: Double }
+        var spots: [Spot] = []
+        for (n, l) in raw.enumerated() { for (k, w) in l.words.enumerated() { let t = Words.split(w.text).joined(); spots.append(Spot(line: n, word: k, text: Array(t.utf8), stars: t.isEmpty && w.text.contains("*"), at: w.start)) } }
+        let heard = said.map { (Array(Words.split($0.text).joined().utf8), $0) }.filter { !$0.0.isEmpty }
+        guard !spots.isEmpty, !heard.isEmpty else { return [:] }
+        // The longest way through both in the same order, where the times are close enough
+        let m = heard.count, n = spots.count
+        var table = [[Float]](repeating: [Float](repeating: 0, count: m + 1), count: n + 1)
+        func same(_ i: Int, _ j: Int) -> Float {
+            let d = abs(spots[i].at - heard[j].1.start)
+            guard d < 2 else { return 0 }
+            let like = spots[i].stars ? (Swears.has(heard[j].1.text) ? 1 : 0) : Float(Words.alike(spots[i].text, heard[j].0))
+            return like > 0 ? like - Float(d) * 0.25 : 0
+        }
+        for i in 1...n { for j in 1...m { let s = same(i - 1, j - 1); table[i][j] = max(table[i - 1][j], table[i][j - 1], s > 0 ? table[i - 1][j - 1] + s : 0) } }
+        var out: [Int: [Int: Double]] = [:], i = n, j = m
+        while i > 0, j > 0 {
+            let s = same(i - 1, j - 1)
+            if s > 0, table[i][j] == table[i - 1][j - 1] + s { out[spots[i - 1].line, default: [:]][spots[i - 1].word] = heard[j - 1].1.start; i -= 1; j -= 1 } else if table[i - 1][j] >= table[i][j - 1] { i -= 1 } else { j -= 1 }
+        }
+        return out
+    }
+}
+
+// The speech recognition that comes with iOS 26. It's made for talking, so it only gives hints.
+enum Recognizer {
+    static func words(_ voice: [Float], _ text: String) async -> [Ears.Said] {
+        guard #available(iOS 26.0, *) else { return [] }
+        return (try? await hear(voice, text)) ?? []
+    }
+
+    @available(iOS 26.0, *)
+    private static func hear(_ voice: [Float], _ text: String) async throws -> [Ears.Said] {
+        guard SpeechTranscriber.isAvailable, let language = NLLanguageRecognizer.dominantLanguage(for: text), let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language.rawValue)) else { return [] }
+        let ear = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange, .transcriptionConfidence])
+        // iOS fetches the language once, if it isn't there yet
+        if let more = try await AssetInventory.assetInstallationRequest(supporting: [ear]) { try await more.downloadAndInstall() }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [ear]), let mine = AVAudioFormat(standardFormatWithSampleRate: Unmix.rate, channels: 1), let change = AVAudioConverter(from: mine, to: format) else { return [] }
+        let (input, feed) = AsyncStream.makeStream(of: AnalyzerInput.self), analyzer = SpeechAnalyzer(modules: [ear])
+        let listener = Task { () -> [Ears.Said] in
+            var out: [Ears.Said] = []
+            for try await r in ear.results {
+                for run in r.text.runs {
+                    guard let t = run.audioTimeRange else { continue }
+                    let parts = String(r.text[run.range].characters).split(whereSeparator: \.isWhitespace).map(String.init)
+                    // Usually one word; otherwise they share the time
+                    for (i, p) in parts.enumerated() { let long = t.duration.seconds / Double(parts.count); out.append(.init(text: p, start: t.start.seconds + Double(i) * long, end: t.start.seconds + Double(i + 1) * long, sure: run.transcriptionConfidence ?? 0.5)) }
+                }
+            }
+            return out
+        }
+        try await analyzer.start(inputSequence: input)
+        let piece = Int(Unmix.rate * 2)
+        for at in stride(from: 0, to: voice.count, by: piece) {
+            let n = min(piece, voice.count - at)
+            guard let b = AVAudioPCMBuffer(pcmFormat: mine, frameCapacity: AVAudioFrameCount(n)), let o = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Double(n) * format.sampleRate / Unmix.rate) + 64) else { break }
+            b.frameLength = AVAudioFrameCount(n); voice.withUnsafeBufferPointer { b.floatChannelData![0].update(from: $0.baseAddress! + at, count: n) }
+            var given = false
+            change.convert(to: o, error: nil) { _, s in if given { s.pointee = .noDataNow; return nil }; given = true; s.pointee = .haveData; return b }
+            if o.frameLength > 0 { feed.yield(AnalyzerInput(buffer: o)) }
+        }
+        feed.finish()
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
+        return try await listener.value
+    }
+}

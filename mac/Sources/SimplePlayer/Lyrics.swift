@@ -5,6 +5,7 @@ struct LyricLine: Identifiable, Equatable {
     let id: Int; let time: Double?; let text: String
     var words: [Word] = []                          // when each word is sung; empty without times
     var exact = false                               // the file said so, instead of working it out
+    var tuned = false                               // found by listening to the singer
 }
 
 enum Lyrics {

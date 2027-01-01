@@ -20,8 +20,12 @@ final class Timing: ObservableObject {
 
     func watch(_ p: Player) { player = p; p.findLyrics = { Timing.shared.lyrics($0) } }
 
-    func lyrics(_ s: Song) -> [LyricLine]? { Lyrics.forSong(s.url)?.moved(shift(s)) }
-    func shift(_ s: Song) -> Double { (saved.found[Playlist.short(s.id)]?.shift ?? 0) + hand(s) }
+    func lyrics(_ s: Song) -> [LyricLine]? {
+        guard let raw = Lyrics.forSong(s.url)?.moved(found(s)) else { return nil }
+        return (Ears.shared.lines(s, raw) ?? raw).moved(hand(s))
+    }
+    func found(_ s: Song) -> Double { saved.found[Playlist.short(s.id)]?.shift ?? 0 }
+    func shift(_ s: Song) -> Double { found(s) + hand(s) }
     func hand(_ s: Song) -> Double { saved.hand[Playlist.short(s.id)] ?? 0 }
     func nudge(_ s: Song, _ by: Double?) { let k = Playlist.short(s.id), v = by.map { ((hand(s) + $0) * 20).rounded() / 20 } ?? 0; saved.hand[k] = abs(v) < 0.01 ? nil : v; changed?() }
 
@@ -120,7 +124,7 @@ extension Array where Element == LyricLine {
         guard by != 0 else { return self }
         return map { l in
             guard let t = l.time else { return l }
-            return LyricLine(id: l.id, time: Swift.max(0, t + by), text: l.text, words: l.words.map { .init(text: $0.text, start: Swift.max(0, $0.start + by), end: Swift.max(0, $0.end + by), glued: $0.glued) }, exact: l.exact)
+            return LyricLine(id: l.id, time: Swift.max(0, t + by), text: l.text, words: l.words.map { .init(text: $0.text, start: Swift.max(0, $0.start + by), end: Swift.max(0, $0.end + by), glued: $0.glued) }, exact: l.exact, tuned: l.tuned)
         }
     }
 }

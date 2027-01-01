@@ -5,7 +5,7 @@ on:
     tags: [ios-v*]
     paths: [ios/**, mac/Sources/**, mac/test-sounds.sh, src/**, lib/**, .github/workflows/ios.yml]
   workflow_dispatch:
-    inputs: { parts: { description: "Which tests, as a list", default: '["queue","looks","rest","fresh"]' } }
+    inputs: { parts: { description: "Which tests, as a list", default: '["ears","queue","looks","rest","fresh"]' } }
 permissions: { contents: read }
 concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
 jobs:
@@ -35,7 +35,7 @@ jobs:
   test:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     # Not on the Intel Macs: ffmpeg has to be built from source there, which takes half an hour
-    strategy: { fail-fast: false, matrix: { part: "${{ fromJSON(inputs.parts || '[\"queue\",\"looks\",\"rest\",\"fresh\"]') }}", mac: [macos-latest], include: [{ part: fresh, mac: xcode-27 }] } }
+    strategy: { fail-fast: false, matrix: { part: "${{ fromJSON(inputs.parts || '[\"ears\",\"queue\",\"looks\",\"rest\",\"fresh\"]') }}", mac: [macos-latest], include: [{ part: fresh, mac: xcode-27 }] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
@@ -47,6 +47,8 @@ jobs:
           X=$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | grep -viE 'candidate|beta' | sort -V | tail -1); [ -z "$X" ] || sudo xcode-select -s "$X"; xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version
       - run: bash ios/build.sh simulator
       - run: bash mac/test-sounds.sh && bash ios/test-songs.sh
+      - if: matrix.part == 'ears'
+        run: bash ios/test-voice.sh
       - name: Test on a simulated iPhone
         timeout-minutes: 17
         run: |

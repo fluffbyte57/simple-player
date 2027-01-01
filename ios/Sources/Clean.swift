@@ -16,6 +16,7 @@ enum Swears {
 
     static func has(_ word: String, german: Bool = false) -> Bool {
         let w = plain(word)
+        if w.count > 1, !w.contains(where: { $0.isLetter }) || w.hasPrefix("**") { return true }                                  // "****", hidden by whoever wrote it down
         guard w.count > 2, !fine.contains(where: w.hasPrefix) else { return false }
         if w.contains("*"), let f = w.first, "fsbcpn".contains(f), w.dropFirst().contains("*") { return true }            // already starred out by whoever wrote it down
         return stems.contains(where: w.hasPrefix) || (whole.contains(w) && !(german && (w == "dick" || w == "hoe")))
@@ -32,8 +33,12 @@ enum Swears {
             for c in l.text { if " -–—/".contains(c) { done(); text.append(c) } else { part.append(c) } }
             done()
             var words = l.words; for i in words.indices where has(words[i].text, german: g) { words[i].text = starred(words[i].text) }
-            return LyricLine(id: l.id, time: l.time, text: text, words: words, exact: l.exact)
+            return LyricLine(id: l.id, time: l.time, text: text, words: words, exact: l.exact, tuned: l.tuned)
         }
+    }
+
+    static func join(_ all: [ClosedRange<Double>]) -> [ClosedRange<Double>] {
+        all.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { out, r in if let o = out.last, r.lowerBound <= o.upperBound + 0.05 { out[out.count - 1] = o.lowerBound...max(o.upperBound, r.upperBound) } else { out.append(r) } }
     }
 
     // When to bleep. Most lyrics only have a time for the line, so the later a word comes, the more room it gets.
@@ -46,9 +51,9 @@ enum Swears {
             for (i, w) in l.words.enumerated() where has(w.text, german: g) {
                 var from = w.start, to = w.end
                 if careful && !l.exact { from = time - 0.05; to = min(next + 0.1, last.end + 0.3) } else {
-                    let far = l.words.count > 1 ? Double(i) / Double(l.words.count - 1) : 0, room = l.exact ? 0.05 : 0.18
-                    from = max(time - 0.05, from - room - (l.exact ? 0 : far * 0.22)); to = min(next + 0.1, to + room + (l.exact ? 0 : far * 0.15))
-                    if to - from < 0.35 { to = from + 0.35 }
+                    let far = l.words.count > 1 ? Double(i) / Double(l.words.count - 1) : 0, room = l.exact ? 0.05 : l.tuned ? 0.09 : 0.18, guess = !l.exact && !l.tuned
+                    from = max(time - 0.05, from - room - (guess ? far * 0.22 : 0)); to = min(next + 0.1, to + room + (guess ? far * 0.15 : 0))
+                    if to - from < (guess ? 0.35 : 0.26) { to = from + (guess ? 0.35 : 0.26) }
                 }
                 if let o = out.last, from <= o.upperBound + 0.05 { out[out.count - 1] = min(o.lowerBound, from)...max(o.upperBound, to) } else { out.append(from...to) }
             }
