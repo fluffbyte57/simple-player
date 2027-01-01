@@ -1,5 +1,6 @@
 #if DEBUG
 import AVFoundation
+import os
 import SwiftUI
 
 // Used by the automatic build on a simulated iPhone. Not part of the released app.
@@ -27,6 +28,11 @@ final class Shaking: NSObject {
     @objc private func look() { if let c = list?.visibleCells.min(by: { $0.frame.minY < $1.frame.minY }), let x = c.contentView.layer.presentation()?.frame.minX { xs.append(x) } }
     // How far the row travelled in all, back and forth
     func stop() -> (CGFloat, Int) { link?.invalidate(); return (zip(xs, xs.dropFirst()).reduce(0) { $0 + abs($1.1 - $1.0) }, xs.count) }
+}
+
+private final class Halves: VoiceRemover, @unchecked Sendable {
+    let edge = 3072, chunk = 1024 * 255, runs = OSAllocatedUnfairLock(initialState: 0)
+    func run(_ sides: [[Float]]) throws -> [[Float]] { usleep(150_000); runs.withLock { $0 += 1 }; return sides.map { $0.map { $0 * 0.5 } } }
 }
 
 @_silgen_name("proc_pid_rusage") private func processUsage(_ pid: Int32, _ flavor: Int32, _ out: UnsafeMutableRawPointer) -> Int32
@@ -468,11 +474,16 @@ enum PhoneTest {
         func share(_ away: Bool) async -> Double { Steady.rest(away); await wait(4); let a = busy(), t = Date(); await wait(25); return (busy() - a) / Date().timeIntervalSince(t) }
         // A song nobody knows yet: 20 and 21 were only started so far
         let long = songs.first { $0.url.lastPathComponent.hasPrefix("20") }!; p.repeats = .one; p.start(long, from: [long]); for _ in 0..<300 where Ears.running.withLock({ $0 }) == 0 && !Ears.shared.knows(long) { await wait(0.1) }; await wait(12)
-        let knew = Ears.shared.knows(long), one = Ears.running.withLock { $0 }, asked = Date(); Steady.rest(true); for _ in 0..<900 where Ears.running.withLock({ $0 }) > 0 { await wait(0.1) }; say("steady: stopped listening after \(String(format: "%.1f", Date().timeIntervalSince(asked))) s")
+        let one = Ears.running.withLock { $0 }, asked = Date(); Steady.rest(true); for _ in 0..<900 where Ears.running.withLock({ $0 }) > 0 { await wait(0.1) }; say("steady: stopped listening after \(String(format: "%.1f", Date().timeIntervalSince(asked))) s")
         let hidden = await share(true), two = Ears.running.withLock { $0 }
         check(two == 0 && hidden < 0.1 && p.pace == 1 && p.playing, "steady: processor \(String(format: "%.1f", hidden * 100))% in the background, listening before: \(one), in the background: \(two), looks at the time \(p.pace)x a second")
-        Steady.rest(false); await wait(0.3); check(abs(p.position - p.av.currentTime().seconds) < 0.5 && p.pace == 10, "steady: opened again, the time is right at once: \(p.position), \(p.av.currentTime().seconds)")
-        for _ in 0..<1000 where !Ears.shared.knows(long) { await wait(0.2) }; let saved = Ears.picked.withLock { $0 }; check(Ears.shared.knows(long) && (knew || saved > 5), "steady: goes on listening where it was, \(Int(saved)) seconds were kept, known before: \(knew), now: \(Ears.shared.knows(long))")
+        UserDefaults.standard.set(false, forKey: "tune lyrics"); Steady.rest(false); await wait(0.3); check(abs(p.position - p.av.currentTime().seconds) < 0.5 && p.pace == 10, "steady: opened again, the time is right at once: \(p.position), \(p.av.currentTime().seconds)")
+        // Interrupted and taken up again, with a quick stand-in for the model, because the real one takes minutes here
+        let quick = Halves(), u = long.url, n = long.duration, name = "steady \(Date().timeIntervalSince1970)", whole = await Task.detached { await Ears.voice(u, n, quick) }.value ?? []
+        Steady.rest(true); let job = Task.detached { await Ears.voice(u, n, quick, keep: name) }, before = quick.runs.withLock { $0 }; for _ in 0..<600 where quick.runs.withLock({ $0 }) < before + 3 { await wait(0.05) }; job.cancel(); let cut = await job.value; Steady.rest(false)
+        let rest = await Task.detached { await Ears.voice(u, n, quick, keep: name) }.value ?? [], saved = Ears.picked.withLock { $0 }, other2 = await Task.detached { Ears.picked.withLock { $0 = 0 }; _ = await Ears.voice(u, n, quick, keep: "something else"); return Ears.picked.withLock { $0 } }.value
+        check(cut == nil && saved > 5 && saved < n - 5 && whole.count > 1_000_000 && rest == whole && other2 == 0, "steady: an interrupted song goes on where it was: \(Int(saved)) of \(Int(n)) seconds were kept, the same in the end: \(rest == whole), not used for another song: \(other2 == 0)")
+        UserDefaults.standard.set(true, forKey: "tune lyrics")
         // The job for the night, without music
         p.halt("test"); Steady.rest(true); let other = songs.first { $0.url.lastPathComponent.hasPrefix("12") }!, before = Ears.shared.knows(other), did = await Ears.shared.study(other, p); check(before || (did && Ears.shared.knows(other)), "steady: the night job listens to a song (known before: \(before))"); Steady.rest(false)
         let most2 = Night.order(p, [Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[3].id), start: Date(), seconds: 900), Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[1].id), start: Date(), seconds: 90)]); check(most2.first == songs[3] && most2.dropFirst().first == songs[1], "steady: at night the most played songs come first")
