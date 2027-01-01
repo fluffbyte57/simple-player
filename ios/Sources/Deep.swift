@@ -171,7 +171,25 @@ enum Deep {
             let hole = near[i] - far[i] > 0.1, u = 1 - near[i]
             k[i] = hole ? 0 : 0.002 + u * u * u * u; c[i] = v * k[i]
         }
-        let filled = fill(c, k, w, h)
+        var filled = fill(c, k, w, h)
+        // Smooth colours look like a smear on water or grass. So every row goes on into the hole with what's next to it,
+        // mirrored, mostly from the side that's further away. Where there's nothing next to it, the smooth colour stays.
+        for y in 0..<h {
+            let row = y * w; var x = 0
+            while x < w {
+                if k[row + x] > 0 { x += 1; continue }
+                var e = x; while e < w, k[row + e] == 0 { e += 1 }
+                for i in x..<e {
+                    var sum = SIMD4<Float>.zero, all: Float = 0
+                    for (j, d) in [(2 * x - 1 - i, i - x + 1), (2 * e - 1 - i, e - i)] where j >= 0 && j < w && k[row + j] > 0 {
+                        let f = k[row + j] / Float(d), g = f * f * f
+                        sum += c[row + j] / k[row + j] * g; all += g
+                    }
+                    if all > 1e-20 { let deep = filled[row + i].w; filled[row + i] = sum / all; filled[row + i].w = deep }
+                }
+                x = e
+            }
+        }
         var plate = [UInt8](repeating: 255, count: w * h * 4)
         for i in 0..<w * h {
             let hole = near[i] - far[i] > 0.1
