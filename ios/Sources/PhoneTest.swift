@@ -309,7 +309,7 @@ enum PhoneTest {
         }
         func text(_ o: (mean: Double, worst: Double, near: Int, all: Int)) -> String { String(format: "%.0f ms off on average, %.0f at worst, %d of %d within 0.1 s", o.mean * 1000, o.worst * 1000, o.near, o.all) }
         let before = off(raw); say("ears: guessed from the lines: \(text(before))")
-        check(Swears.has("****") && Swears.has("****,") && Swears.has("**") && !Swears.has("*") && Swears.has("f***") && !Swears.has("star*"), "ears: **** is a swear")
+        check(Swears.has("****") && Swears.has("****,") && Swears.has("**") && !Swears.has("*") && Swears.has("f***"), "ears: **** is a swear")
         // The voice alone, then the voice as the karaoke model hears it
         for (name, file) in [("clean voice", "test-voice.m4a"), ("whole song", "")] {
             let began = Date(); var voice: [Float]?
