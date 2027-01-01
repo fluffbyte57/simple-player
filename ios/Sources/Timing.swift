@@ -39,7 +39,7 @@ final class Timing: ObservableObject {
         guard s.atmos == true, let words = text(s.url) else { return nil }
         let title = plain(s.title), who = Words.split(s.artist).first ?? ""
         // Only with the very same lyrics file: if it has one of its own, somebody already took care of it
-        return all.filter { $0.atmos != true && !$0.unreadable && $0.duration > 20 && plain($0.title) == title && Words.split($0.artist).first == who }
+        return all.filter { $0.id != s.id && $0.atmos != true && !$0.unreadable && $0.duration > 20 && plain($0.title) == title && Words.split($0.artist).first == who }
             .sorted { abs($0.duration - s.duration) < abs($1.duration - s.duration) }.first { text($0.url) == words }
     }
 

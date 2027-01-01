@@ -1,6 +1,14 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.3**
+**New in 1.9.4**
+- **Lyrics follow the singer.** The app takes the voice out of the song once and listens for when each word really starts, instead of guessing from the line. On iOS 26 and newer the iPhone's own speech recognition helps. It takes a moment the first time you play a song, and everything stays on your iPhone.
+- **Bleeps land better,** because they use those times.
+- **Hidden swears are bleeped too:** `****` in a lyrics file now counts as one, and so does a swear that's sung but missing from the lyrics, if the iPhone recognizes it.
+- You can turn this off under **Settings > Simple Player > Fine-tune lyrics**. It waits while karaoke is on, in Low Power Mode and below 20% battery.
+- **A card shows what's new** the first time you open the app after an update.
+- **Happy New Year!** Keep the app open at midnight, or open it on January 1.
+
+**From 1.9.3**
 - **Edit in Up Next works.** The red buttons used to twitch in and out while music played. The cause was the song's clock: it redrew the whole player ten times a second. Now only the progress bar listens to it, which also saves some battery.
 - **Lyrics of Dolby Atmos songs are on time.** Atmos versions often have a longer intro than the stereo version the lyrics were made for. If you have both, the app compares them once and moves the lyrics. That happens by itself after you open the app.
 - **Lyric timing** under **...** moves the lyrics of a song earlier or later by hand.
