@@ -98,7 +98,7 @@ final class Timing: ObservableObject {
     nonisolated static func compare(_ x: [[Float]], _ y: [[Float]]) -> Double {
         let win = 600, most = 600, n = x[0].count, m = y[0].count
         var fits: [[Float]] = []
-        for s in stride(from: 250, to: max(251, n - win), by: 500) where s + win <= n {
+        for s in stride(from: 150, to: max(151, n - win), by: max(100, min(500, (n - win) / 9))) where s + win <= n {
             var fit = [Float](repeating: -1, count: 2 * most + 1)
             for lag in -most...most {
                 let o = s - lag

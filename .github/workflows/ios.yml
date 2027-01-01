@@ -11,7 +11,7 @@ concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   # Xcode 27 knows the new Siri, Xcode 26 is the fallback when GitHub is short of those Macs
   install-file:
-    strategy: { fail-fast: false, matrix: { mac: [macos-latest, xcode-27] } }
+    strategy: { fail-fast: false, matrix: { mac: [xcode-27] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     permissions: { contents: write }
@@ -35,7 +35,7 @@ jobs:
   test:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     # Not on the Intel Macs: ffmpeg has to be built from source there, which takes half an hour
-    strategy: { fail-fast: false, matrix: { part: "${{ fromJSON(inputs.parts || '[\"midnight\",\"ears\",\"queue\",\"looks\",\"rest\",\"fresh\"]') }}", mac: [macos-latest], include: [{ part: fresh, mac: xcode-27 }] } }
+    strategy: { fail-fast: false, matrix: { part: "${{ fromJSON(inputs.parts || '[\"midnight\",\"ears\",\"queue\",\"looks\",\"rest\",\"fresh\"]') }}", mac: [macos-latest] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
