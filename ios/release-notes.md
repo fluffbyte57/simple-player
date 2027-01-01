@@ -5,6 +5,7 @@
 - **Listening to the singer never happens behind your music any more.** It was by far the heaviest part. Now it only runs while the app is open, and at night while the iPhone is charging and nobody uses it. The songs you play most come first, and a song that was interrupted goes on where it was. **Settings > Simple Player > At night** shows what it did.
 - **Less of a gap between two songs.** The next one is opened ahead of time, and the app asks iOS for a little patience in between, so it isn't put to sleep while it's quiet for a moment.
 - **Less memory** in the background, and less work for the record scratch, the sleep timer, crossfade and the lock screen picture.
+- The part at night hasn't been tried on a real iPhone yet. iOS decides when it runs.
 - Nothing was removed. A song you've never opened the app with may bleep a little less exactly until it has been listened to.
 
 **From 1.9.10**
