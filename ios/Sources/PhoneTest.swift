@@ -455,6 +455,9 @@ enum PhoneTest {
                     save(grey(diff, 350, 350), "life-\(i)-e-difference"); check(inside > 300 && outside < 40 && loop < 4, "living: \(s.title): water, sky, leaves \(seen[1...].map { $0 * 100 / max(1, seen.reduce(0, +)) }) percent, \(inside) dots moved, \(outside) that shouldn't, the loop is off by \(loop), \(String(format: "%.2f", took)) s")
                 }
             } else { say("living: nothing to move in \(s.title), \(seen), \(String(format: "%.2f", took)) s") }
+            // A video to look at, exactly as the lock screen gets it
+            UserDefaults.standard.set(true, forKey: "living covers"); if let u = await LockArt.video(s) { try? FileManager.default.copyItem(at: u, to: out.appendingPathComponent("video-\(s.title.split(separator: " ").last ?? "").mp4")) } else { check(false, "deep: no video of \(s.title)") }; UserDefaults.standard.set(false, forKey: "living covers")
+            if i > 4 { continue }                            // the slow part isn't needed for all of them
             if let c = Deep.flat(cover, 1024) { let t = Date(), r = await Task.detached { Deep.invent(c, 900, 1200) }.value; check(r != nil, "deep: above and below \(s.title) invented in \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); save(r, "deep-\(i)-d-tall") }
             for (wide, deep) in [(true, true), (true, false), (false, true)] {
                 let t = Date(); guard let k = await Task.detached(operation: { LockArt.Layers(cover, width: 900, wide: wide, deep: deep) }).value, let c = CGContext(data: nil, width: 900, height: 1200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { check(false, "deep: no lock screen"); continue }

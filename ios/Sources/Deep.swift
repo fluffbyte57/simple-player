@@ -228,7 +228,7 @@ enum Deep {
 
     // A model that fills holes in pictures invents what goes on above and below the cover. It sees the cover and an empty
     // strip, once for the top and once for the bottom. It's big, so it's only in memory while it works.
-    private static func tallFile(_ c: CGImage) -> URL { folder.appendingPathComponent(name(c) + "-tall3.jpg") }
+    private static func tallFile(_ c: CGImage) -> URL { folder.appendingPathComponent(name(c) + "-tall4.jpg") }
     static func known(_ cover: UIImage) -> Bool { flat(cover, 1024).map { FileManager.default.fileExists(atPath: tallFile($0).path) } ?? false }
     private static let drawing = NSLock()
     static func invent(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
@@ -243,8 +243,8 @@ enum Deep {
         // At the very edge of a picture the model makes grey smudges. So it gets a soft rim there to work towards.
         let light = CIContext(), whole = CGRect(x: 0, y: 0, width: n, height: all), rim = 26
         // It's the last rows of the cover, drawn out and blurred: a mirror image would leave ghosts of what's in the picture.
-        guard let middle = start.cropping(to: CGRect(x: 0, y: gap + 4, width: n, height: n - 8)),
-              let soft = light.createCGImage(CIImage(cgImage: middle).transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(gap + 4))).clampedToExtent().applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: 60, kCIInputAngleKey: 0]).applyingGaussianBlur(sigma: 12).cropped(to: whole), from: whole) else { return nil }
+        guard let middle = start.cropping(to: CGRect(x: 0, y: gap + 12, width: n, height: n - 24)),
+              let soft = light.createCGImage(CIImage(cgImage: middle).transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(gap + 12))).clampedToExtent().applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: 60, kCIInputAngleKey: 0]).applyingGaussianBlur(sigma: 12).cropped(to: whole), from: whole) else { return nil }
         out.draw(start, in: whole); out.saveGState(); out.clip(to: [CGRect(x: 0, y: 0, width: n, height: rim), CGRect(x: 0, y: all - rim, width: n, height: rim)]); out.draw(soft, in: whole); out.restoreGState()
         guard let begin = out.makeImage() else { return nil }
         for top in [true, false] {
@@ -384,6 +384,10 @@ final class Space {
             if (e >= half_) { level = half_; d = e; } else last = half_;
         }
         float over = max(0.0, d - level);                       // still far above it: that's the side of something, not its front
+        // Halfway up a steep step it's the side as well. Its colours would be drawn out into streaks.
+        float2 side = normalize(shift + 1e-6) * 2.5 / 512, at0 = uv - shift * (level - focus);
+        float da = depth.sample(s, at0 + side).r, db = depth.sample(s, at0 - side).r;
+        over = max(over, 2 * min(level - min(da, db), max(da, db) - level));
         float2 q = uv - shift * (level - focus);
         float3 front = lives > 0 ? alive(q, level, time, color, life) : color.sample(s, q).rgb;
         float pd = plate.sample(s, uv).a;
