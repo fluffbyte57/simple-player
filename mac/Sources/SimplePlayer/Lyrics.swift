@@ -1,7 +1,7 @@
 import Foundation
 
 struct LyricLine: Identifiable, Equatable {
-    struct Word: Equatable { var text: String, start: Double, end: Double; var glued = false }      // glued: the next one follows without a space
+    struct Word: Equatable { var text: String, start: Double, end: Double; var glued = false, vague = false }      // glued: the next one follows without a space. vague: listened for, but not clearly heard
     let id: Int; let time: Double?; let text: String
     var words: [Word] = []                          // when each word is sung; empty without times
     var exact = false                               // the file said so, instead of working it out

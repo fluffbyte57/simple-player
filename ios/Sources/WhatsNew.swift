@@ -5,6 +5,7 @@ struct WhatsNew: View {
     struct Entry: Identifiable { let version: String, icon: String, color: Int, title: String, text: String; var id: String { title } }
     // Newest first. Only things you'd notice.
     static let all: [Entry] = [
+        .init(version: "1.9.5", icon: "music.mic", color: 0xEDB24C, title: "Lyrics follow the singer", text: "The app listens to each song once, so words light up and get bleeped when they're really sung."),
         .init(version: "1.9.4", icon: "speaker.slash.fill", color: 0xD6409F, title: "Hidden swears get the beep", text: "Lyrics that already say **** are bleeped now, too."),
         .init(version: "1.9.3", icon: "metronome.fill", color: 0x7C66DC, title: "Dolby Atmos lyrics on time", text: "Longer intro? The lyrics wait for it now. You can also move them yourself under ... > Lyric timing."),
         .init(version: "1.9.2", icon: "list.bullet", color: 0x46A758, title: "Up Next behaves", text: "Swipe, edit and reorder while the music plays."),

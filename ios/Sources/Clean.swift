@@ -51,7 +51,7 @@ enum Swears {
             for (i, w) in l.words.enumerated() where has(w.text, german: g) {
                 var from = w.start, to = w.end
                 if careful && !l.exact { from = time - 0.05; to = min(next + 0.1, last.end + 0.3) } else {
-                    let far = l.words.count > 1 ? Double(i) / Double(l.words.count - 1) : 0, room = l.exact ? 0.05 : l.tuned ? 0.09 : 0.18, guess = !l.exact && !l.tuned
+                    let far = l.words.count > 1 ? Double(i) / Double(l.words.count - 1) : 0, room = l.exact ? 0.05 : l.tuned ? (w.vague ? 0.24 : 0.1) : 0.18, guess = !l.exact && !l.tuned
                     from = max(time - 0.05, from - room - (guess ? far * 0.22 : 0)); to = min(next + 0.1, to + room + (guess ? far * 0.15 : 0))
                     if to - from < (guess ? 0.35 : 0.26) { to = from + (guess ? 0.35 : 0.26) }
                 }

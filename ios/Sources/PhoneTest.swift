@@ -333,7 +333,7 @@ enum PhoneTest {
 
     // The card after an update and the one party a year
     static func party(_ p: Player, _ check: @MainActor (Bool, String) -> Void) async {
-        check(WhatsNew.since("1.9.2", now: "1.9.4").map(\.version) == ["1.9.4", "1.9.3"] && WhatsNew.since("1.9.4", now: "1.9.4").isEmpty && WhatsNew.since(nil, now: "1.9.4").count == 6 && WhatsNew.since("1.9.4", now: "1.9.10").isEmpty, "what's new since the last version")
+        check(WhatsNew.since("1.9.2", now: "1.9.4").map(\.version) == ["1.9.4", "1.9.3"] && WhatsNew.since("1.9.4", now: "1.9.4").isEmpty && WhatsNew.since(nil, now: "1.9.4").count == 6 && WhatsNew.since("1.9.4", now: "1.9.5").count == 1 && WhatsNew.since("1.9.4", now: "1.9.10").isEmpty, "what's new since the last version")
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
         func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
         let eve = NewYear.due(at(2026, 12, 31, 23, 59), done: 0, cal), hit = NewYear.due(at(2027, 1, 1, 0, 0), done: 0, cal), morning = NewYear.due(at(2027, 1, 1, 10, 0), done: 2027, cal), later = NewYear.due(at(2027, 1, 2, 0, 0), done: 0, cal)

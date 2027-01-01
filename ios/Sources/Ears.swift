@@ -10,10 +10,10 @@ import SwiftUI
 @MainActor
 final class Ears: ObservableObject {
     static let shared = Ears()
-    nonisolated static let version = 1
+    nonisolated static let version = 2
     struct Heard: Codable {
         var version: Int, stamp: String
-        var lines: [[Double]]                           // start and end of every word, one list for each line; empty where nothing was heard
+        var lines: [[Double]]                           // start, end and clearness of every word, one list for each line; empty where nothing was heard
         var swears: [[Double]]                          // heard, but not written in the lyrics
         var recognized = 0, words = 0
     }
@@ -21,8 +21,7 @@ final class Ears: ObservableObject {
     private var cache: [String: Heard] = [:], none = Set<String>(), work: Task<Void, Never>?, at = ""
     var changed: (() -> Void)?
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("heard")
-    // Not good enough yet: words are still a quarter of a second off in the test. Off until that's better.
-    static var wanted: Bool { UserDefaults.standard.object(forKey: "tune lyrics") as? Bool ?? false }
+    static var wanted: Bool { UserDefaults.standard.object(forKey: "tune lyrics") as? Bool ?? true }
 
     // MARK: What's known already
 
@@ -52,8 +51,8 @@ final class Ears: ObservableObject {
         guard h.lines.count == raw.count else { return raw }
         return raw.enumerated().map { n, l in
             let t = h.lines[n]
-            guard !t.isEmpty, t.count == l.words.count * 2 else { return l }
-            return LyricLine(id: l.id, time: t[0], text: l.text, words: l.words.enumerated().map { .init(text: $0.element.text, start: t[$0.offset * 2], end: t[$0.offset * 2 + 1], glued: $0.element.glued) }, exact: l.exact, tuned: true)
+            guard !t.isEmpty, t.count == l.words.count * 3 else { return l }
+            return LyricLine(id: l.id, time: t[0], text: l.text, words: l.words.enumerated().map { .init(text: $0.element.text, start: t[$0.offset * 3], end: t[$0.offset * 3 + 1], glued: $0.element.glued, vague: t[$0.offset * 3 + 2] < 0.3) }, exact: l.exact, tuned: true)
         }
     }
 
@@ -116,7 +115,7 @@ final class Ears: ObservableObject {
         var before = -1.0
         for n in lines.indices where !lines[n].isEmpty { if lines[n][0] < before { lines[n] = [] } else { before = lines[n][0] } }
         // Swears that are sung but not written down
-        let known = raw.indices.flatMap { n in raw[n].words.enumerated().filter { Swears.has($0.element.text) }.map { lines[n].isEmpty ? $0.element.start : lines[n][$0.offset * 2] } }
+        let known = raw.indices.flatMap { n in raw[n].words.enumerated().filter { Swears.has($0.element.text) }.map { lines[n].isEmpty ? $0.element.start : lines[n][$0.offset * 3] } }
         let extra = said.filter { w in w.sure > 0.35 && Swears.has(w.text) && !known.contains { abs($0 - w.start) < 0.7 } }.map { [$0.start, max($0.end, $0.start + 0.2)] }
         return Heard(version: version, stamp: stamp, lines: lines, swears: extra, recognized: marks.values.reduce(0) { $0 + $1.count }, words: raw.reduce(0) { $0 + $1.words.count })
     }
@@ -221,9 +220,12 @@ final class Ears: ObservableObject {
             // It ends with the next word, or when the voice does
             var e = stop; while e > f + 8, !s.on[e - 1] { e -= 1 }
             if k + 1 == n { var g = f + 8; while g < stop { if !s.on[g], s.sung(g, g + 25) < 4 { break }; g += 1 }; e = min(e, g) }
-            out += [Double(f) / 100, max(Double(f) / 100 + 0.08, Double(e) / 100)]
+            let clear = marks[k].map { abs($0 - Double(f) / 100) < 0.2 } == true ? 1 : Double(s.hit[max(0, f - 1)...min(s.hit.count - 1, f + 3)].max() ?? 0)
+            out += [Double(f) / 100, max(Double(f) / 100 + 0.08, Double(e) / 100), (clear * 100).rounded() / 100]
         }
-        return out
+        // When hardly any word begins where something is heard, the guess from the lyrics is as good
+        let heard = (0..<n).filter { out[$0 * 3 + 2] >= 0.15 }.count
+        return Double(heard) >= Double(n) * 0.55 ? out : nil
     }
 
     // MARK: Which recognized word is which

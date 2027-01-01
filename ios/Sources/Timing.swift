@@ -124,7 +124,7 @@ extension Array where Element == LyricLine {
         guard by != 0 else { return self }
         return map { l in
             guard let t = l.time else { return l }
-            return LyricLine(id: l.id, time: Swift.max(0, t + by), text: l.text, words: l.words.map { .init(text: $0.text, start: Swift.max(0, $0.start + by), end: Swift.max(0, $0.end + by), glued: $0.glued) }, exact: l.exact, tuned: l.tuned)
+            return LyricLine(id: l.id, time: Swift.max(0, t + by), text: l.text, words: l.words.map { .init(text: $0.text, start: Swift.max(0, $0.start + by), end: Swift.max(0, $0.end + by), glued: $0.glued, vague: $0.vague) }, exact: l.exact, tuned: l.tuned)
         }
     }
 }
