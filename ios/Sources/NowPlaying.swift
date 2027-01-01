@@ -64,7 +64,7 @@ struct NowPlaying: View {
         .sheet(item: $artist) { a in NavigationStack { ArtistPage(name: a.name).navigationDestination(for: Smart.self) { SongList(list: nil, smart: $0) }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { artist = nil } } } } }
         .sheet(item: $card) { LyricSheet($0) }
         .sheet(item: $place) { s in NavigationStack { PlacesPage(song: s).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { place = nil } } } }.preferredColorScheme(.dark) }
-        .sheet(isPresented: $queue) { UpNext(player).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $queue) { UpNext(player: player) { queue = false }.ignoresSafeArea().presentationDetents([.medium, .large]) }
         // Messages show up here while the player is open; from the page below they would close it
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
@@ -191,27 +191,27 @@ struct PhoneFancy: View {
 }
 
 // What plays after this song. Drag to reorder, swipe to remove, tap to jump.
-struct UpNext: View {
+// The player screen below is drawn again ten times a second while music plays, and SwiftUI takes everything on top of it
+// along, right under the finger that's swiping. So this is a screen of its own that ignores those updates.
+struct UpNext: UIViewControllerRepresentable {
     let player: Player
-    @Environment(\.dismiss) private var dismiss
-    init(_ p: Player) { player = p }
-    var body: some View {
-        NavigationStack {
-            QueueList(player: player).equatable()
+    let close: () -> Void
+    func makeUIViewController(context: Context) -> UIHostingController<AnyView> {
+        let c = UIHostingController(rootView: AnyView(NavigationStack {
+            QueueList(player: player)
                 .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-        }
+                .toolbar { ToolbarItem(placement: .topBarLeading) { EditButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Done", action: close) } }
+        }.tint(.accent).preferredColorScheme(.dark)))
+        c.view.backgroundColor = .clear
+        return c
     }
+    func updateUIViewController(_ c: UIHostingController<AnyView>, context: Context) {}
 }
 
-// The player screen below is drawn again ten times a second while music plays, and everything on top of it along with it.
-// This list says it's still the same as long as the player is, so it only changes when the queue does. Otherwise it would
-// be drawn again right under the finger that's swiping.
-struct QueueList: View, Equatable {
+struct QueueList: View {
     let player: Player
     @State private var items: [QueueItem] = []
     @State private var known = false
-    nonisolated static func == (a: QueueList, b: QueueList) -> Bool { a.player === b.player }
 
     var body: some View {
         #if DEBUG
