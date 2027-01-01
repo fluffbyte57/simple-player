@@ -81,7 +81,7 @@ private struct SungList: View {
             // Looked at while the song goes on. When it's paused, the lyrics stay where you left them.
             .onChange(of: Int(time * 4)) { _ in if let u = until, Date() > u { until = nil; follow(scroll, self.now) } }
             #if DEBUG && os(iOS)
-            .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let t = n.object as? String, t.hasPrefix("finger") { touched(t == "finger down") } }
+            .onReceive(NotificationCenter.default.publisher(for: PhoneTest.finger)) { n in touched(n.object as? Bool == true) }
             #endif
             .onAppear { let n = now; DispatchQueue.main.async { if let n, n > 0 { scroll.scrollTo(parts[n].id, anchor: spot) } } }      // opened halfway through a song
             .onChange(of: now) { n in if !browsing { follow(scroll, n) } }

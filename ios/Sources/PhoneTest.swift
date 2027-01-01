@@ -31,7 +31,7 @@ final class Shaking: NSObject {
 
 @MainActor
 enum PhoneTest {
-    static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide"), photo = Notification.Name("test.photo"), look = Notification.Name("test.look"), page = Notification.Name("test.page")
+    static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide"), photo = Notification.Name("test.photo"), look = Notification.Name("test.look"), finger = Notification.Name("test.finger"), page = Notification.Name("test.page")
     nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
     static var parties = 0                          // how many confetti showers are on screen
     static var stories = 0                          // how many Replay stories are open
@@ -302,9 +302,9 @@ enum PhoneTest {
         guard let v = find(c.view) else { check(false, "scrolling: no lyrics on the screen"); return }
         // First: is this really the list that follows the song?
         let rest = v.contentOffset.y; p.seek(13); await wait(2); let followed = v.contentOffset.y; check(abs(followed - rest) > 20, "scrolling: the lyrics follow the song by themselves, \(Int(rest)) to \(Int(followed)) of \(Int(v.contentSize.height - v.bounds.height))"); p.seek(0.2); await wait(1.5)
-        post.post(name: show, object: "finger down"); await wait(0.2); v.setContentOffset(CGPoint(x: 0, y: 130), animated: false); await wait(0.4); let at = v.contentOffset.y, line = p.lyricIndex
-        await wait(7.5); p.readLyrics(); await wait(0.8); check(abs(v.contentOffset.y - at) < 1 && at > 50 && p.lyricIndex > line, "scrolling: stays at \(Int(at)) while the finger is down, now \(Int(v.contentOffset.y)), the song went on from line \(line) to \(p.lyricIndex)")
-        post.post(name: show, object: "finger up"); await wait(4); check(abs(v.contentOffset.y - at) < 1, "scrolling: and for a while after that"); await wait(5.5); let back = v.contentOffset.y; check(abs(back - at) > 5, "scrolling: then it goes back to the song: \(Int(back)), at \(String(format: "%.1f", p.av.currentTime().seconds)) s, line \(p.lyricIndex)"); await wait(8); say("scrolling: 8 seconds later \(Int(v.contentOffset.y)), at \(String(format: "%.1f", p.av.currentTime().seconds)) s, line \(p.lyricIndex)")
+        post.post(name: finger, object: true); await wait(0.2); v.setContentOffset(CGPoint(x: 0, y: 130), animated: false); await wait(0.4); let at = v.contentOffset.y, line = p.lyricIndex
+        await wait(7.5); p.readLyrics(); await wait(0.8); check(v.window != nil && abs(v.contentOffset.y - at) < 1 && at > 50 && p.lyricIndex > line, "scrolling: stays at \(Int(at)) while the finger is down, now \(Int(v.contentOffset.y)), the song went on from line \(line) to \(p.lyricIndex)")
+        post.post(name: finger, object: false); await wait(4); check(abs(v.contentOffset.y - at) < 1, "scrolling: and for a while after that"); await wait(5.5); let back = v.contentOffset.y; check(abs(back - at) > 5, "scrolling: then it goes back to the song: \(Int(back)), at \(String(format: "%.1f", p.av.currentTime().seconds)) s, line \(p.lyricIndex)"); await wait(8); say("scrolling: 8 seconds later \(Int(v.contentOffset.y)), at \(String(format: "%.1f", p.av.currentTime().seconds)) s, line \(p.lyricIndex)")
         p.repeats = .off; post.post(name: show, object: "Cover"); post.post(name: closePlayer, object: nil); await wait(1)
     }
     static func upNextList(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
