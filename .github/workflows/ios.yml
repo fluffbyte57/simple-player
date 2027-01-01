@@ -48,6 +48,7 @@ jobs:
       - run: bash ios/build.sh simulator
       - run: bash mac/test-sounds.sh && bash ios/test-songs.sh
       - name: Test on a simulated iPhone
+        timeout-minutes: 17
         run: |
           ID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .key as $k | .value[] | select(.name | test("^iPhone 1[5-9]( Pro)?$")) | {v: ($k | capture("iOS-(?<a>[0-9]+)-(?<b>[0-9]+)") | [(.a | tonumber), (.b | tonumber)]), udid}] | sort_by(.v) | last | .udid')
           xcrun simctl list devices available | grep "$ID"; xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null
@@ -73,6 +74,12 @@ jobs:
           grep -a TEST /tmp/test.txt || true; echo ---; grep -av TEST /tmp/test.txt | head -40 || true
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head; for f in ~/Library/Logs/DiagnosticReports/SimplePlayer*; do [ -f "$f" ] && head -c 3500 "$f"; done
           grep -qa 'ALL PASSED' /tmp/test.txt
+      - name: Where it stopped, if it got stuck
+        if: cancelled() || failure()
+        timeout-minutes: 2
+        run: |
+          grep -a 'TEST ' /tmp/test.txt | grep -av 'TEST song' | tail -15 || true; date; ps -axo pid,etime,pcpu,command | grep -iE 'simctl|SimplePlayer' | grep -v grep | cut -c1-200 | head || true
+          P=$(pgrep -f 'SimplePlayer.app/SimplePlayer' | head -1); [ -z "$P" ] || sample "$P" 2 2>/dev/null | sed -n '/Call graph/,$p' | head -60 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "test-pictures-${{ matrix.part }}-${{ matrix.mac }}", path: "/tmp/[0-9a-f]-*.png\n/tmp/cards/*", if-no-files-found: ignore }
