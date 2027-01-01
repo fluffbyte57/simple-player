@@ -18,6 +18,22 @@ final class Backing: @unchecked Sendable {
         let n = max(0, Int((length + 1) * Unmix.rate))
         parts = [Int16](repeating: 0, count: n * 4); done = [Bool](repeating: false, count: n / step + 1); blend = 0
     }
+    // Instead of the beep: the moment before the word goes back and forth, like a record somebody holds
+    private static let room = 1 << 17
+    private let past = UnsafeMutablePointer<Float>.allocate(capacity: 2 * (1 << 17))
+    private var written = 0, scratching = false
+    private static let stroke = 0.3, speed = 2.6            // seconds for once back and forth, and how fast it goes at most
+    func style(scratch: Bool) { lock.lock(); scratching = scratch; lock.unlock() }
+    init() { past.initialize(repeating: 0, count: 2 * Backing.room) }
+    deinit { past.deallocate() }
+    private func scratched(_ c: Int, _ u: Double, _ long: Double, _ rate: Double) -> Float {
+        let times = max(1, (long / Backing.stroke).rounded()), s = sin(.pi * times * u), deep = Backing.speed * long / (.pi * times)
+        let back = min(Double(min(written, Backing.room)) - 3, s * s * deep * rate)
+        guard back >= 0 else { return 0 }
+        let at = Double(written - 1) - back, i = Int(at), part = Float(at - Double(i))
+        let a = past[c * Backing.room + (i & (Backing.room - 1))], b = past[c * Backing.room + ((i + 1) & (Backing.room - 1))]
+        return a + (i + 1 < written ? (b - a) * part : 0)
+    }
     static let beep: Float = 0.07                           // how loud; it was 0.17
     static let dip: Float = 0.8                             // how much of the singer goes under it: a fifth stays, so it doesn't feel like a hole
     func clear() { lock.lock(); parts = []; done = []; lock.unlock() }
@@ -58,17 +74,21 @@ final class Backing: @unchecked Sendable {
         guard !all.isEmpty else { return }
         let (music, voice) = levels, rate = format.mSampleRate, until = start + Double(frames) / rate
         let near = bleeps.filter { $0.upperBound >= start && $0.lowerBound <= until }, quick = Float(1 / (0.035 * rate))         // gently in and out, a hard edge hurts
-        guard !near.isEmpty || hush > 0 || blend > 0 || !done.isEmpty else { return }
+        guard !near.isEmpty || hush > 0 || blend > 0 || !done.isEmpty || (scratching && !bleeps.isEmpty) else { return }
         parts.withUnsafeBufferPointer { m in
             for i in 0..<frames {
                 let x = max(0, first + Double(i) * k), j = Int(x), ok = done.indices.contains(j / step) && done[j / step] && (j + 1) * 4 + 3 < m.count
                 blend += max(-slope, min(slope, (ok ? 1 : 0) - blend))
                 let t = start + Double(i) / rate
                 if !near.isEmpty || hush > 0 { hush += max(-quick, min(quick, (near.contains { $0.contains(t) } ? 1 : 0) - hush)) }
-                guard blend > 0 || hush > 0 else { continue }
+                if hush == 0, blend == 0 {
+                    for c in 0..<min(2, all.count) { past[c * Backing.room + (written & (Backing.room - 1))] = all[c].0[i * all[c].1] }
+                    written += 1; continue
+                }
                 // The classic beep, soft. Not needed when karaoke has already taken the whole voice out.
-                let ease = hush * hush * (3 - 2 * hush), dip = ease * Backing.dip
-                let beep = hush > 0 ? Float(sin(2 * .pi * 1000 * t)) * Backing.beep * ease * (1 - blend + (voice > 0 ? blend : 0)) : 0
+                let ease = hush * hush * (3 - 2 * hush), dip = ease * (scratching ? 1 : Backing.dip)
+                let now = hush > 0 && scratching ? near.first { $0.contains(t) } ?? near.last { $0.upperBound < t } : nil, long = now.map { max(0.1, $0.upperBound - $0.lowerBound) } ?? 1, u = now.map { min(1, max(0, (t - $0.lowerBound) / long)) } ?? 0
+                let beep = hush > 0 && !scratching ? Float(sin(2 * .pi * 1000 * t)) * Backing.beep * ease * (1 - blend + (voice > 0 ? blend : 0)) : 0
                 // Singers are in the middle; what's different between left and right is mostly music, so that can stay
                 let wide = all.count > 1 ? (all[0].0[i * all[0].1] - all[1].0[i * all[1].1]) * 0.6 : 0
                 for c in all.indices {
@@ -81,9 +101,13 @@ final class Backing: @unchecked Sendable {
                         func at(_ k: Int) -> Float { let a = Float(m[j * 4 + k]); return a + (Float(m[(j + 1) * 4 + k]) - a) * part }
                         v += (at(c) * music + at(c + 2) * voice * (1 - dip)) / 32767 * blend
                     }
-                    if c < 2 { v += beep }
+                    if c < 2 {
+                        v += beep
+                        if scratching { if hush > 0 { v = v * (1 - 0.45 * ease) + scratched(c, u, long, rate) * 0.85 * ease } else { past[c * Backing.room + (written & (Backing.room - 1))] = v } }
+                    }
                     p[i * gap] = v
                 }
+                if hush == 0 { written += 1 }
             }
         }
     }
@@ -180,7 +204,7 @@ final class Karaoke: ObservableObject {
     private func next() {
         work?.cancel(); ready = false; bleeps = []
         guard let p = player, let song = p.current, let item = p.av.currentItem else { return }
-        backing = Backing(); backing.balance(balance)
+        backing = Backing(); backing.balance(balance); backing.style(scratch: Clean.shared.scratch)
         if Clean.shared.on { bleeps = beeps(song); backing.bleep(bleeps) }
         Ears.shared.listen(p)
         guard on || !bleeps.isEmpty else { p.tailMade = nil; if item.audioMix != nil { item.audioMix = nil }; return }

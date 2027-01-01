@@ -227,6 +227,16 @@ enum PhoneTest {
         }
         let before = strength(0.5, 300), voice = strength(1.1, 300), beep = strength(1.2, 1000), after = strength(1.8, 300), quiet = strength(2.2, 1000)
         check(abs(before - 0.3) < 0.01 && abs(voice - 0.06) < 0.01 && abs(beep - 0.07) < 0.01 && abs(after - 0.3) < 0.01 && quiet < 0.002, "bleep covers the voice: \(voice) of \(before), beep \(beep), then \(after) and \(quiet)")
+        // The scratch: the word is gone, and what was there before it is heard instead
+        let sc = Backing(); sc.format = k.format; sc.style(scratch: true); sc.bleep([1.0...1.5]); var heard: [Float] = []
+        for n in 0..<20 { let from = Double(n) * 0.1, list = AudioBufferList.allocate(maximumBuffers: 2); defer { free(list.unsafeMutablePointer) }
+            var l = (0..<4800).map { i -> Float in let t = from + Double(i) / 48000; return Float(0.3 * sin(2 * .pi * (t > 0.99 && t < 1.51 ? 700.0 : 250) * t)) }, r = l
+            l.withUnsafeMutableBytes { a in r.withUnsafeMutableBytes { b in list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 19200, mData: a.baseAddress); list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 19200, mData: b.baseAddress); sc.mix(list.unsafeMutablePointer, 4800, at: from) } }; heard += l }
+        func part(_ a: Double, _ b: Double) -> ArraySlice<Float> { heard[Int(a * 48000)..<Int(b * 48000)] }
+        func loud(_ s: ArraySlice<Float>) -> Float { (s.reduce(0) { $0 + $1 * $1 } / Float(s.count)).squareRoot() }
+        func tone(_ s: ArraySlice<Float>, _ hz: Double) -> Double { var x = 0.0, y = 0.0; for (i, v) in s.enumerated() { let a = 2 * .pi * hz * Double(i) / 48000; x += Double(v) * sin(a); y += Double(v) * cos(a) }; return 2 * (x * x + y * y).squareRoot() / Double(s.count) }
+        let jump = zip(heard, heard.dropFirst()).map { abs($1 - $0) }.max() ?? 1, mid = part(1.06, 1.44)
+        check(tone(mid, 700) < 0.03 && loud(mid) > 0.05 && loud(mid) < 0.22 && abs(loud(part(0.5, 0.9)) - 0.212) < 0.01 && abs(loud(part(1.6, 1.9)) - 0.212) < 0.01 && jump < 0.12, "scratch: the word is gone (\(String(format: "%.3f", tone(mid, 700)))), loudness \(loud(mid)) of 0.212, no clicks (\(jump))")
         // The mark in the file itself
         func box(_ n: String, _ d: Data) -> Data { var x = Data(withUnsafeBytes(of: UInt32(d.count + 8).bigEndian) { Array($0) }); x += Data(n.utf8); return x + d }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("rated.m4a"), value = box("data", Data([0, 0, 0, 21, 0, 0, 0, 0, 1]))
@@ -325,6 +335,11 @@ enum PhoneTest {
         func text(_ o: (mean: Double, worst: Double, near: Int, all: Int)) -> String { String(format: "%.0f ms off on average, %.0f at worst, %d of %d within 0.1 s", o.mean * 1000, o.worst * 1000, o.near, o.all) }
         let before = off(raw); say("ears: guessed from the lines: \(text(before))")
         check(Swears.has("****") && Swears.has("****,") && Swears.has("**") && !Swears.has("*") && Swears.has("f***"), "ears: **** is a swear")
+        let bat = Swears.clean([LyricLine(id: 0, time: 1, text: "Go back, go batshit!", words: [.init(text: "batshit!", start: 1, end: 2)])])[0]; check(bat.text == "Go back, go b******!" && bat.words[0].text == "b******!" && !Swears.has("passion") && !Swears.has("class"), "swears inside a word are starred out: \(bat.text)")
+        // Words that were heard, next to what's written. Only a real gap in the lyrics can hide a swear.
+        func heard(_ t: String, skip: Int? = nil) -> [Ears.Said] { var at = 10.0; return t.split(separator: " ").map { w in defer { at += 0.3 }; return Ears.Said(text: String(w), start: at, end: at + 0.25, sure: 0.9) } }
+        let plain = [LyricLine(id: 0, time: 10, text: "Yeah my shorty's got them triple threes", words: "Yeah my shorty's got them triple threes".split(separator: " ").enumerated().map { .init(text: String($0.element), start: 10 + Double($0.offset) * 0.3, end: 10.25 + Double($0.offset) * 0.3) })]
+        check(Ears.unwritten(heard("yeah my shorty's shit them triple threes"), plain).isEmpty && Ears.unwritten(heard("yeah my shorty's got tits triple threes"), plain).isEmpty && Ears.unwritten(heard("yeah my shorty's got shit them triple threes"), plain).count == 1, "ears: a misheard word isn't bleeped, a swear between two heard words is")
         // The voice alone, then the voice as the karaoke model hears it
         for (name, file) in [("clean voice", "test-voice.m4a"), ("whole song", "")] {
             let began = Date(); var voice: [Float]?

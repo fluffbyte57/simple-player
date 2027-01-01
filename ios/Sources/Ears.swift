@@ -10,7 +10,7 @@ import SwiftUI
 @MainActor
 final class Ears: ObservableObject {
     static let shared = Ears()
-    nonisolated static let version = 3
+    nonisolated static let version = 4
     struct Heard: Codable {
         var version: Int, stamp: String
         var lines: [[Double]]                           // start, end and clearness of every word, one list for each line; empty where nothing was heard
@@ -134,9 +134,7 @@ final class Ears: ObservableObject {
         // No line begins before the one above it is over
         var before = -1.0
         for n in lines.indices where !lines[n].isEmpty { if lines[n][0] < before { lines[n] = [] } else { before = lines[n][0] } }
-        // Swears that are sung but not written down
-        let known = raw.indices.flatMap { n in raw[n].words.enumerated().filter { Swears.has($0.element.text) }.map { lines[n].isEmpty ? $0.element.start : lines[n][$0.offset * 3] } }
-        let extra = said.filter { w in w.sure > 0.35 && Swears.has(w.text) && !known.contains { abs($0 - w.start) < 0.7 } }.map { [$0.start, max($0.end, $0.start + 0.2)] }
+        let extra = unwritten(said, raw)
         return Heard(version: version, stamp: stamp, lines: lines, swears: extra, recognized: marks.values.reduce(0) { $0 + $1.count }, words: raw.reduce(0) { $0 + $1.words.count }, part: until == nil ? nil : true)
     }
 
@@ -252,11 +250,29 @@ final class Ears: ObservableObject {
 
     struct Said: Sendable { let text: String, start: Double, end: Double, sure: Double }
     nonisolated static func match(_ said: [Said], _ raw: [LyricLine]) -> [Int: [Int: Double]] {
-        struct Spot { let line: Int, word: Int, text: [UInt8], stars: Bool, at: Double }
+        let (spots, heard, pairs) = pair(said, raw)
+        return pairs.reduce(into: [:]) { $0[spots[$1.0].line, default: [:]][spots[$1.0].word] = heard[$1.1].start }
+    }
+
+    // A swear that's sung but not written down sits between two words that were both heard, and that follow each other in
+    // the lyrics. When the lyrics do have a word there, the recognition just got that one wrong.
+    nonisolated static func unwritten(_ said: [Said], _ raw: [LyricLine]) -> [[Double]] {
+        let (spots, heard, pairs) = pair(said, raw)
+        let found = Dictionary(pairs.map { ($0.1, $0.0) }, uniquingKeysWith: { a, _ in a })
+        return heard.indices.compactMap { j in
+            let w = heard[j]
+            guard found[j] == nil, w.sure > 0.5, Swears.has(w.text), let a = (0..<j).last(where: { found[$0] != nil }), let b = (j + 1..<heard.count).first(where: { found[$0] != nil }), j - a <= 3, b - j <= 3,
+                  found[b]! == found[a]! + 1, w.start > heard[a].start + 0.05, heard[b].start > w.start + 0.05, heard[b].start - heard[a].start < 4, !spots[found[a]!].stars, !spots[found[b]!].stars else { return nil }
+            return [w.start, min(max(w.end, w.start + 0.2), heard[b].start)]
+        }
+    }
+
+    struct Spot { let line: Int, word: Int, text: [UInt8], stars: Bool, at: Double }
+    nonisolated static func pair(_ said: [Said], _ raw: [LyricLine]) -> ([Spot], [Said], [(Int, Int)]) {
         var spots: [Spot] = []
         for (n, l) in raw.enumerated() { for (k, w) in l.words.enumerated() { let t = Words.split(w.text).joined(); spots.append(Spot(line: n, word: k, text: Array(t.utf8), stars: t.isEmpty && w.text.contains("*"), at: w.start)) } }
         let heard = said.map { (Array(Words.split($0.text).joined().utf8), $0) }.filter { !$0.0.isEmpty }
-        guard !spots.isEmpty, !heard.isEmpty else { return [:] }
+        guard !spots.isEmpty, !heard.isEmpty else { return (spots, [], []) }
         // The longest way through both in the same order, where the times are close enough
         let m = heard.count, n = spots.count
         var table = [[Float]](repeating: [Float](repeating: 0, count: m + 1), count: n + 1)
@@ -267,12 +283,12 @@ final class Ears: ObservableObject {
             return like > 0 ? like - Float(d) * 0.25 : 0
         }
         for i in 1...n { for j in 1...m { let s = same(i - 1, j - 1); table[i][j] = max(table[i - 1][j], table[i][j - 1], s > 0 ? table[i - 1][j - 1] + s : 0) } }
-        var out: [Int: [Int: Double]] = [:], i = n, j = m
+        var out: [(Int, Int)] = [], i = n, j = m
         while i > 0, j > 0 {
             let s = same(i - 1, j - 1)
-            if s > 0, table[i][j] == table[i - 1][j - 1] + s { out[spots[i - 1].line, default: [:]][spots[i - 1].word] = heard[j - 1].1.start; i -= 1; j -= 1 } else if table[i - 1][j] >= table[i][j - 1] { i -= 1 } else { j -= 1 }
+            if s > 0, table[i][j] == table[i - 1][j - 1] + s { out.append((i - 1, j - 1)); i -= 1; j -= 1 } else if table[i - 1][j] >= table[i][j - 1] { i -= 1 } else { j -= 1 }
         }
-        return out
+        return (spots, heard.map(\.1), out.reversed())
     }
 }
 

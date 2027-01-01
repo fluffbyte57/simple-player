@@ -7,7 +7,9 @@ enum Swears {
                                 "fick", "gefickt", "verfickt", "scheiß", "scheiss", "beschissen", "arschloch", "arschlöcher", "hurensohn", "hurensöhne", "fotze", "wichs", "schlampe", "nutte",
                                 "mierda", "pendej", "cabron", "cabrón", "chinga", "coño", "culero"]
     private static let whole: Set<String> = ["dick", "dicks", "cock", "cocks", "fag", "fags", "tits", "hure", "huren", "arsch", "hoe", "hoes", "thot", "wank", "wanker", "wankers", "puta", "putas", "puto", "putos", "verga", "joder"]
-    private static let fine = ["shiitake", "shitake", "fickle"]
+    // These count anywhere in a word, as in "batshit"
+    private static let inside = ["fuck", "shit", "bitch", "nigga", "nigger"]
+    private static let fine = ["shiitake", "shitake", "fickle", "matsushita"]
     private static let german: Set<String> = ["und", "ich", "nicht", "der", "die", "das", "ist", "mir", "dich", "mich", "auf", "ein", "eine", "wir"]
 
     private static func plain(_ word: String) -> String { word.lowercased().trimmingCharacters(in: CharacterSet.letters.union(CharacterSet(charactersIn: "*")).inverted) }
@@ -19,7 +21,7 @@ enum Swears {
         if w.count > 1, !w.contains(where: { $0.isLetter }) || w.hasPrefix("**") { return true }                                  // "****", hidden by whoever wrote it down
         guard w.count > 2, !fine.contains(where: w.hasPrefix) else { return false }
         if w.contains("*"), let f = w.first, "fsbcpn".contains(f), w.dropFirst().contains("*") { return true }            // already starred out by whoever wrote it down
-        return stems.contains(where: w.hasPrefix) || (whole.contains(w) && !(german && (w == "dick" || w == "hoe")))
+        return stems.contains(where: w.hasPrefix) || inside.contains(where: w.contains) || (whole.contains(w) && !(german && (w == "dick" || w == "hoe")))
     }
     static func any(in text: String) -> Bool { let g = isGerman(text); return text.split(whereSeparator: { $0.isWhitespace || "-–—/".contains($0) }).contains { has(String($0), german: g) } }
 
@@ -37,6 +39,8 @@ enum Swears {
         }
     }
 
+    // About how many syllables; a hidden word counts as two
+    static func sounds(_ w: String) -> Int { let l = Array(w.lowercased()); if !l.contains(where: { $0.isLetter }) { return 2 }; return max(1, l.indices.filter { "aeiouyäöü".contains(l[$0]) && ($0 == 0 || !"aeiouyäöü".contains(l[$0 - 1])) }.count) }
     static func join(_ all: [ClosedRange<Double>]) -> [ClosedRange<Double>] {
         all.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { out, r in if let o = out.last, r.lowerBound <= o.upperBound + 0.05 { out[out.count - 1] = o.lowerBound...max(o.upperBound, r.upperBound) } else { out.append(r) } }
     }
@@ -49,7 +53,8 @@ enum Swears {
             guard let time = l.time, let last = l.words.last else { continue }
             let next = lines[(n + 1)...].first { ($0.time ?? 0) > time + 0.01 }?.time ?? .infinity
             for (i, w) in l.words.enumerated() where has(w.text, german: g) {
-                var from = w.start, to = w.end
+                // The last word of a line is often held; the swear in it isn't
+                var from = w.start, to = l.tuned ? min(w.end, w.start + 0.3 + 0.18 * Double(Swears.sounds(w.text))) : w.end
                 if careful && !l.exact { from = time - 0.05; to = min(next + 0.1, last.end + 0.3) } else {
                     let far = l.words.count > 1 ? Double(i) / Double(l.words.count - 1) : 0, room = l.exact ? 0.05 : l.tuned ? (w.vague ? 0.24 : 0.1) : 0.18, guess = !l.exact && !l.tuned
                     from = max(time - 0.05, from - room - (guess ? far * 0.22 : 0)); to = min(next + 0.1, to + room + (guess ? far * 0.15 : 0))
@@ -68,7 +73,7 @@ final class Explicit: ObservableObject {
     static let shared = Explicit()
     @Published private(set) var songs = Set<String>()
     private struct Known: Codable { var stamp: Double, explicit: Bool }
-    nonisolated private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("explicit-2.json")     // a new number when the rules change
+    nonisolated private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("explicit-3.json")     // a new number when the rules change
 
     func has(_ s: Song) -> Bool { songs.contains(Playlist.short(s.id)) }
 
@@ -119,6 +124,8 @@ final class Clean: ObservableObject {
     static let shared = Clean()
     @Published var on = UserDefaults.standard.bool(forKey: "bleep") { didSet { if UserDefaults.standard.bool(forKey: "bleep") != on { UserDefaults.standard.set(on, forKey: "bleep") }; if on != oldValue { changed?() } } }
     @Published private(set) var careful = UserDefaults.standard.bool(forKey: "bleep careful") { didSet { if careful != oldValue { changed?() } } }
+    // What covers the word: a record scratch, or the classic beep
+    @Published private(set) var scratch = UserDefaults.standard.string(forKey: "bleep sound") != "beep" { didSet { if scratch != oldValue { changed?() } } }
     var changed: (() -> Void)?
     init() {
         // Changed in the Settings app while this one was in the background
@@ -129,6 +136,7 @@ final class Clean: ObservableObject {
     private func look() {
         let a = UserDefaults.standard.bool(forKey: "bleep"), b = UserDefaults.standard.bool(forKey: "bleep careful")
         if a != on { on = a }; if b != careful { careful = b }
+        let s = UserDefaults.standard.string(forKey: "bleep sound") != "beep"; if s != scratch { scratch = s }
     }
 }
 
