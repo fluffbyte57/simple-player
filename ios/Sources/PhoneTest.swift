@@ -350,7 +350,7 @@ enum PhoneTest {
             let apart = Date().timeIntervalSince(began), h = await Task.detached { await Ears.work(voice, raw, "") }.value, after = off(Ears.apply(h, raw))
             check(after.mean < before.mean * 0.5 && after.mean < 0.12 && h.lines.allSatisfy { !$0.isEmpty }, "ears, \(name): \(text(after)); \(h.recognized) of \(h.words) words recognized, \(Int(apart)) s for the voice, \(String(format: "%.1f", Date().timeIntervalSince(began) - apart)) s for the words")
             let real = truth.words[2][8]...truth.words[2][9], beeps = Swears.bleeps(Ears.apply(h, raw), careful: false), old = Swears.bleeps(raw, careful: false)
-            check(beeps.count == 1 && beeps[0].lowerBound < real.lowerBound + 0.03 && beeps[0].upperBound > real.upperBound - 0.05 && beeps[0].upperBound - beeps[0].lowerBound < 1, "ears, \(name): the bleep covers the word: \(beeps) for \(real), before \(old)")
+            check(beeps.count == 1 && beeps[0].lowerBound < real.lowerBound + 0.03 && beeps[0].upperBound > real.upperBound - 0.05 && beeps[0].upperBound - beeps[0].lowerBound < real.upperBound - real.lowerBound + 0.15, "ears, \(name): the bleep covers the word and hardly more: \(beeps) for \(real), before \(old)")
             say("ears, \(name): swears that aren't in the lyrics: \(h.swears), there is one at \(truth.hidden)")
         }
         // And in the app itself

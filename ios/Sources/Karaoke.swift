@@ -174,7 +174,7 @@ final class Karaoke: ObservableObject {
     // The swears in the lyrics, and the ones that are only heard
     private func beeps(_ s: Song) -> [ClosedRange<Double>] {
         let hand = Timing.shared.hand(s)
-        return Swears.join(Swears.bleeps(Timing.shared.lyrics(s) ?? [], careful: Clean.shared.careful) + Ears.shared.swears(s).map { max(0, $0.lowerBound + hand - 0.08)...max(0.2, $0.upperBound + hand + 0.08) })
+        return Swears.join(Swears.bleeps(Timing.shared.lyrics(s) ?? [], careful: Clean.shared.careful) + Ears.shared.swears(s).map { max(0, $0.lowerBound + hand - 0.05)...max(0.2, $0.upperBound + hand + 0.05) })
     }
     private(set) var bleeps: [ClosedRange<Double>] = []
     func bleeping(_ t: Double) -> Bool { bleeps.contains { $0.contains(t) } }

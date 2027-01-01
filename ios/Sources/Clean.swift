@@ -54,11 +54,11 @@ enum Swears {
             let next = lines[(n + 1)...].first { ($0.time ?? 0) > time + 0.01 }?.time ?? .infinity
             for (i, w) in l.words.enumerated() where has(w.text, german: g) {
                 // The last word of a line is often held; the swear in it isn't
-                var from = w.start, to = l.tuned ? min(w.end, w.start + 0.3 + 0.18 * Double(Swears.sounds(w.text))) : w.end
+                var from = w.start, to = l.tuned ? min(w.end, w.start + 0.12 + 0.17 * Double(Swears.sounds(w.text))) : w.end
                 if careful && !l.exact { from = time - 0.05; to = min(next + 0.1, last.end + 0.3) } else {
-                    let far = l.words.count > 1 ? Double(i) / Double(l.words.count - 1) : 0, room = l.exact ? 0.05 : l.tuned ? (w.vague ? 0.24 : 0.1) : 0.18, guess = !l.exact && !l.tuned
+                    let far = l.words.count > 1 ? Double(i) / Double(l.words.count - 1) : 0, room = l.exact ? 0.05 : l.tuned ? (w.vague ? 0.15 : 0.05) : 0.18, guess = !l.exact && !l.tuned
                     from = max(time - 0.05, from - room - (guess ? far * 0.22 : 0)); to = min(next + 0.1, to + room + (guess ? far * 0.15 : 0))
-                    if to - from < (guess ? 0.35 : 0.26) { to = from + (guess ? 0.35 : 0.26) }
+                    if to - from < (guess ? 0.35 : 0.22) { to = from + (guess ? 0.35 : 0.22) }
                 }
                 if let o = out.last, from <= o.upperBound + 0.05 { out[out.count - 1] = min(o.lowerBound, from)...max(o.upperBound, to) } else { out.append(from...to) }
             }

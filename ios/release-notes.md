@@ -1,6 +1,9 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.8**
+**New in 1.9.9**
+- **The record scratch is short and snappy.** It lasts about as long as the swear itself. Before, it ran on for a moment on both sides.
+
+**From 1.9.8**
 - **A record scratch instead of the beep.** The moment right before the swear goes back and forth, as if somebody holds the record, so it always fits the song. If you want the beep back: **Settings > Simple Player > Sound**. It's less than half as loud now and fades in and out.
 - **No more beeps where nobody swears.** The iPhone sometimes misheard a word and beeped it. A swear that isn't written down is only bleeped now when it sits in a real gap between two words that were heard.
 - **Swears inside a word,** like "batshit", are starred out in the lyrics too.
