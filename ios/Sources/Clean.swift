@@ -68,7 +68,7 @@ final class Explicit: ObservableObject {
     static let shared = Explicit()
     @Published private(set) var songs = Set<String>()
     private struct Known: Codable { var stamp: Double, explicit: Bool }
-    nonisolated private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("explicit-1.json")
+    nonisolated private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("explicit-2.json")     // a new number when the rules change
 
     func has(_ s: Song) -> Bool { songs.contains(Playlist.short(s.id)) }
 
