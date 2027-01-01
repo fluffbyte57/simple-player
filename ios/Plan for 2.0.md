@@ -8,8 +8,8 @@ Everything here is built on the `beta-crunch` branch. Each part goes out as its 
 | 1.9.1 | **Siri** (songs, artists, playlists, "my top song", likes), **songs by their lyrics**, **places** and the **map in Replay**, **photo lyric cards** | done, to be tried on a real iPhone |
 | 1.9.2 | **Up Next** stays still while music plays | done |
 | 1.9.3 | **Edit in Up Next**, lyrics of Atmos versions on time, a shorter menu | done |
-| 1.9.4 | A card with what's new, New Year confetti, `****` gets bleeped | being tested |
-| 1.9.5 | **Lyrics follow the singer**, and bleeps with them | being tested |
+| 1.9.4 | A card with what's new, New Year confetti, `****` gets bleeped | done |
+| 1.9.5 | **Lyrics follow the singer**, and bleeps with them | done, to be tried on real songs |
 | 1.9.6 to 1.9.8 | Fixes and small things from trying it out | |
 | 1.9.9 | Last check before 2.0 | |
 | 2.0.0 | Public and stable, only after the owner says go | |
