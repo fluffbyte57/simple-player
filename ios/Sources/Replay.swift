@@ -49,7 +49,7 @@ struct ReplayHome: View {
             }.padding(20)
         }
         .background(Color(0x17191D)).navigationTitle("Replay")
-        .onReceive(clock) { tick = $0 }
+        .onReceive(clock) { if !Steady.away { tick = $0 } }
         .fullScreenCover(item: $story) { ReplayStory(story: $0) }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.story)) { n in story = n.object as? Story }

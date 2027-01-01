@@ -45,6 +45,7 @@ final class Timing: ObservableObject {
 
     // Goes through the Atmos songs one by one while nothing else needs the power. What's playing comes first.
     func look(_ songs: [Song]) {
+        if Steady.away { return }
         // One round at a time. Starting over whenever the app is opened would never get to the end.
         if work != nil { later = songs; return }
         let known = saved.found, now = player?.current
@@ -58,15 +59,16 @@ final class Timing: ObservableObject {
                 }
             }
             for (s, t, sizes) in todo where saved.found[Playlist.short(s.id)]?.sizes != sizes {
-                while Steady.away { try? await Task.sleep(nanoseconds: 5_000_000_000); if Task.isCancelled { return } }      // that can wait until the app is open
                 if Task.isCancelled || ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return }
-                guard let d = await Timing.difference(s.url, t.url) else { continue }
+                guard let d = await Timing.difference(s.url, t.url), !Task.isCancelled else { if Task.isCancelled { return }; continue }
                 saved.found[Playlist.short(s.id)] = Found(shift: d, twin: Playlist.short(t.id), sizes: sizes)
                 if player?.current == s { changed?() }
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }
         }
     }
+
+    func rest(_ away: Bool) { if away { later = nil; work?.cancel() } }         // opening the app starts a new round
 
     // For a song that's about to be listened to: first find out if its intro is longer
     func settle(_ s: Song, _ songs: [Song]) async {

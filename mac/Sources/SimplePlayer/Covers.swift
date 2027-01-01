@@ -18,6 +18,8 @@ actor Covers {
     private static let place = "covers"
     #endif
 
+    func forget() { memory.removeAllObjects() }             // they're still on disk
+
     func small(_ song: Song, large: Bool = false) async -> PlatformImage? {
         let key = Covers.key(song) + (large ? "-large" : "")
         if let i = memory.object(forKey: key as NSString) { return i }

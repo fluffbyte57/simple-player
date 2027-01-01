@@ -64,51 +64,90 @@ final class Ears: ObservableObject {
 
     // MARK: Listening
 
+    // It's by far the heaviest thing this app does, so it never happens in the background while music plays: iOS closes
+    // apps that are busy there. What's missing is done when the app is open, or at night on the charger (see Night).
+    func rest(_ away: Bool) { if away { work?.cancel(); work = nil; busy = false } }
+
     // The song that's playing, and then the one after it
     func listen(_ p: Player) {
+        guard !Steady.away else { return }
         let songs = [p.current, p.upNext.first?.song].compactMap { $0 }
         guard songs.first?.id != at || work == nil else { return }
         at = songs.first?.id ?? ""; work?.cancel(); busy = false
         guard Ears.wanted else { return }
         work = Task(priority: .utility) { [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)                      // the music comes first
-            for s in songs {
-                guard let self, !Task.isCancelled else { return }
-                if let h = self.heard(s), h.part != true { continue }; if s.duration > 900 { continue }
-                while Karaoke.shared.on { try? await Task.sleep(nanoseconds: 2_000_000_000); if Task.isCancelled { return } }      // that needs the same chip
-                guard Karaoke.blocked() == nil else { continue }
-                await Timing.shared.settle(s, Array(p.library.values))
-                if Task.isCancelled { return }
-                let shift = Timing.shared.found(s)
-                guard self.heard(s).map({ $0.part == true }) ?? true, let raw = Lyrics.forSong(s.url)?.moved(shift), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { continue }
-                // The one before may still be finishing its last few seconds
-                while Ears.running.withLock({ $0 }) > 0 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return } }
-                self.busy = true
-                // The first lines don't wait for the end of the song
-                let early: @Sendable (Heard) async -> Void = { h in
-                    await MainActor.run { [weak self] in
-                        guard let self, !Task.isCancelled, shift == Timing.shared.found(s), self.heard(s).map({ $0.part == true }) ?? true else { return }
-                        self.cache[self.key(s)] = h; self.none.remove(self.key(s)); if p.current == s { self.changed?() }
-                    }
-                }
-                let h = await aside(.utility) { () -> Heard? in
-                    Ears.running.withLock { $0 += 1 }; defer { Ears.running.withLock { $0 -= 1 } }
-                    guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model, { so, seconds in await early(Ears.sort(so, raw, Ears.stamp(s, shift), until: seconds)) }) else { return nil }
-                    return await Ears.work(voice, raw, Ears.stamp(s, shift))
-                }
-                self.busy = false
-                if Task.isCancelled { return }
-                if let h, shift == Timing.shared.found(s) { self.keep(h, s); if p.current == s { self.changed?() } }
+            for s in songs { guard let self, !Task.isCancelled else { return }; await self.study(s, p) }
+        }
+    }
+    func knows(_ s: Song) -> Bool { heard(s).map { $0.part != true } ?? false }
+
+    // Listens to one song, if there's something to find out. True when it did.
+    @discardableResult func study(_ s: Song, _ p: Player) async -> Bool {
+        if knows(s) || s.duration > 900 { return false }
+        while Karaoke.shared.on { try? await Task.sleep(nanoseconds: 2_000_000_000); if Task.isCancelled { return false } }      // that needs the same chip
+        guard Karaoke.blocked() == nil else { return false }
+        await Timing.shared.settle(s, Array(p.library.values))
+        if Task.isCancelled { return false }
+        let shift = Timing.shared.found(s)
+        guard !knows(s), let raw = Lyrics.forSong(s.url)?.moved(shift), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { return false }
+        // The one before may still be finishing its last few seconds
+        while Ears.running.withLock({ $0 }) > 0 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return false } }
+        if knows(s) { return false }
+        busy = true
+        // The first lines don't wait for the end of the song
+        let early: @Sendable (Heard) async -> Void = { h in
+            await MainActor.run { [weak self] in
+                guard let self, !Task.isCancelled, shift == Timing.shared.found(s), !self.knows(s) else { return }
+                self.cache[self.key(s)] = h; self.none.remove(self.key(s)); if p.current == s { self.changed?() }
             }
         }
+        let h = await aside(.utility) { () -> Heard? in
+            Ears.running.withLock { $0 += 1 }; defer { Ears.running.withLock { $0 -= 1 } }
+            guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model, keep: Ears.stamp(s, shift), { so, seconds in await early(Ears.sort(so, raw, Ears.stamp(s, shift), until: seconds)) }) else { return nil }
+            let h = await Ears.work(voice, raw, Ears.stamp(s, shift))
+            if Task.isCancelled { if Steady.away { Ears.put(voice, Ears.half(s.url, Ears.stamp(s, shift))) }; return nil }
+            return h
+        }
+        if Task.isCancelled { return false }
+        busy = false
+        guard let h, shift == Timing.shared.found(s) else { return false }
+        keep(h, s); try? FileManager.default.removeItem(at: Ears.half); if p.current == s { changed?() }
+        return true
+    }
+
+    // A song that was interrupted goes on where it was. Only the last one is kept.
+    nonisolated private static let half = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("half-heard")
+    nonisolated private static func put(_ out: [Float], _ name: String) {
+        guard out.count > Int(Unmix.rate) * 15 else { return }
+        var head = Data(name.utf8.prefix(200)); head.append(Data(repeating: 32, count: 200 - head.count))
+        // Straight from memory, because a copy would be big. The name comes last, so a file that isn't complete has none.
+        guard FileManager.default.createFile(atPath: half.path, contents: Data(repeating: 32, count: 200)), let f = try? FileHandle(forWritingTo: half) else { return }
+        defer { try? f.close() }
+        out.withUnsafeBytes { b in
+            guard let p = b.baseAddress, (try? f.seekToEnd()) != nil, (try? f.write(contentsOf: Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: p), count: b.count, deallocator: .none))) != nil, (try? f.seek(toOffset: 0)) != nil else { return }
+            try? f.write(contentsOf: head)
+        }
+    }
+    nonisolated private static func half(_ u: URL, _ stamp: String) -> String { "\(name(u.lastPathComponent)) \(stamp)" }
+    nonisolated static let picked = OSAllocatedUnfairLock(initialState: 0.0)     // how many seconds didn't have to be done again, for the self test
+    nonisolated private static func take(_ name: String) -> [Float] {
+        guard let f = try? FileHandle(forReadingFrom: half) else { return [] }
+        defer { try? f.close() }
+        guard let head = try? f.read(upToCount: 200), String(decoding: head, as: UTF8.self).trimmingCharacters(in: .whitespaces) == String(name.prefix(200)), let d = try? f.readToEnd() else { return [] }
+        return d.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
     }
 
     // Only the singer, in mono
-    nonisolated static func voice(_ url: URL, _ length: Double, _ model: any VoiceRemover, _ early: (@Sendable ([Float], Double) async -> Void)? = nil) async -> [Float]? {
-        var out: [Float] = []; out.reserveCapacity(Int(length * Unmix.rate))
-        var i = 0
+    nonisolated static func voice(_ url: URL, _ length: Double, _ model: any VoiceRemover, keep name: String? = nil, _ early: (@Sendable ([Float], Double) async -> Void)? = nil) async -> [Float]? {
+        let name = name.map { half(url, $0) }
+        var out: [Float] = name.map(take) ?? []; out.reserveCapacity(Int(length * Unmix.rate))
+        var i = out.count / model.step
+        out.removeLast(out.count - i * model.step)
+        if i > 0 { picked.withLock { $0 = Double(out.count) / Unmix.rate } }
+        if i > 0, let early { await early(out, Double(out.count) / Unmix.rate) }
         while Double(i * model.step) / Unmix.rate < length {
-            if Task.isCancelled { return nil }
+            if Task.isCancelled { if Steady.away, let name { put(out, name) }; return nil }
             if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled { return nil }
             let began = Date(), from = i * model.step - model.edge, first = max(0, from)
             guard let s = await Samples.read(url, from: Double(first) / Unmix.rate, length: Double(model.chunk + from - first) / Unmix.rate, rate: Unmix.rate, channels: 2) else { if i > 0 { break }; return nil }
@@ -117,10 +156,9 @@ final class Ears: ObservableObject {
             guard let music = try? model.run(song) else { return nil }
             for j in model.edge..<model.edge + model.step { out.append((song[0][j] - music[0][j] + song[1][j] - music[1][j]) / 2) }
             i += 1
-            // Taking breaks. In the background iOS closes an app that is busy for a whole minute, and then the music is gone.
-            let spent = Date().timeIntervalSince(began)
-            try? await Task.sleep(nanoseconds: UInt64(min(90, spent * (Steady.away ? 4 : 0.5)) * 1e9))
-            if let early, !Steady.away, !Task.isCancelled, [3, 6, 12, 22].contains(i) { await early(out, Double(out.count) / Unmix.rate) }
+            // Taking breaks, so the screen stays smooth and the iPhone cool
+            try? await Task.sleep(nanoseconds: UInt64(min(20, Date().timeIntervalSince(began) * 0.5) * 1e9))
+            if let early, !Task.isCancelled, [3, 6, 12, 22].contains(i) { await early(out, Double(out.count) / Unmix.rate) }
         }
         return out
     }

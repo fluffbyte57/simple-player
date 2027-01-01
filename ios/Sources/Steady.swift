@@ -12,7 +12,28 @@ final class Steady: NSObject, MXMetricManagerSubscriber {
     // Is the app in the background? Heavy work asks this from everywhere, because iOS closes apps that are too busy there.
     nonisolated private static let hidden = OSAllocatedUnfairLock(initialState: false)
     nonisolated static var away: Bool { hidden.withLock { $0 } }
-    nonisolated static func pretend(away: Bool) { hidden.withLock { $0 = away } }
+    // Everything that isn't the music stops in the background, and goes on when the app is opened again
+    static func rest(_ away: Bool) {
+        guard away != Steady.away else { return }
+        hidden.withLock { $0 = away }
+        Ears.shared.rest(away); Timing.shared.rest(away)
+        if let p = shared.player { p.away = away; if !away { Ears.shared.listen(p) } }
+        if away { Task { await Covers.shared.forget() }; Night.shared.ask() }
+    }
+
+    // Between two songs there's a moment without sound, and an app without sound may be put to sleep. This asks for a few
+    // seconds of patience. Every request is given back, or iOS would close the app.
+    private var holding = UIBackgroundTaskIdentifier.invalid
+    private(set) var holds = 0                              // for the self test
+    func hold(_ seconds: Double = 15) {
+        guard holding == .invalid else { return }
+        holding = UIApplication.shared.beginBackgroundTask(withName: "next song") { [weak self] in MainActor.assumeIsolated { self?.letGo() } }
+        guard holding != .invalid else { return }
+        holds += 1
+        let mine = holding
+        Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); if holding == mine { letGo() } }
+    }
+    private func letGo() { guard holding != .invalid else { return }; let h = holding; holding = .invalid; UIApplication.shared.endBackgroundTask(h) }
 
     private weak var player: Player?
     private var watching = Set<AnyCancellable>(), beat: Timer?
@@ -34,8 +55,10 @@ final class Steady: NSObject, MXMetricManagerSubscriber {
         }
         d.set(false, forKey: "was playing")
         func on(_ n: Notification.Name, _ object: Any? = nil, _ action: @escaping (Notification) -> Void) { c.publisher(for: n).receive(on: DispatchQueue.main).sink { action($0) }.store(in: &watching) }
-        on(UIApplication.didEnterBackgroundNotification) { _ in Steady.hidden.withLock { $0 = true } }
-        on(UIApplication.willEnterForegroundNotification) { _ in Steady.hidden.withLock { $0 = false } }
+        p.almostOver = { [weak self] in self?.hold() }
+        on(UIApplication.didEnterBackgroundNotification) { _ in Steady.rest(true) }
+        on(UIApplication.willEnterForegroundNotification) { _ in Steady.rest(false) }
+        on(UIApplication.didBecomeActiveNotification) { _ in Steady.rest(false) }
         on(UIApplication.willTerminateNotification) { _ in d.set(false, forKey: "was playing") }
         on(AVAudioSession.interruptionNotification) { [weak self] n in self?.interruption(n.userInfo) }
         on(AVAudioSession.routeChangeNotification) { [weak self] n in
@@ -51,10 +74,11 @@ final class Steady: NSObject, MXMetricManagerSubscriber {
         }
         p.$playing.removeDuplicates().dropFirst().sink { [weak self] now in
             UserDefaults.standard.set(now, forKey: "was playing")
+            if now, UIApplication.shared.applicationState == .background { Steady.rest(true) }      // Siri can start the music without ever opening the app
             if !now { self?.stopped = Date(); Task { try? await Task.sleep(nanoseconds: 1_600_000_000); self?.look() } }
         }.store(in: &watching)
-        let t = Timer(timeInterval: 10, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if self?.player?.playing == true { d.set(Date().timeIntervalSince1970, forKey: "last beat"); d.set(Steady.away, forKey: "was hidden") } } }
-        t.tolerance = 3; RunLoop.main.add(t, forMode: .common); beat = t
+        let t = Timer(timeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if self?.player?.playing == true { d.set(Date().timeIntervalSince1970, forKey: "last beat"); d.set(Steady.away, forKey: "was hidden") } } }
+        t.tolerance = 10; RunLoop.main.add(t, forMode: .common); beat = t
         MXMetricManager.shared.add(self)
     }
 

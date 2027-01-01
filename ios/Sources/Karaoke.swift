@@ -74,7 +74,16 @@ final class Backing: @unchecked Sendable {
         guard !all.isEmpty else { return }
         let (music, voice) = levels, rate = format.mSampleRate, until = start + Double(frames) / rate
         let near = bleeps.filter { $0.upperBound >= start && $0.lowerBound <= until }, quick = Float(1 / (0.035 * rate))         // gently in and out, a hard edge hurts
-        guard !near.isEmpty || hush > 0 || blend > 0 || !done.isEmpty || (scratching && !bleeps.isEmpty) else { return }
+        // Most of the time there's nothing to do. Before a scratch the last moments are remembered, otherwise not even that.
+        if near.isEmpty, hush == 0, blend == 0, done.isEmpty {
+            guard scratching, bleeps.contains(where: { $0.lowerBound > start && $0.lowerBound < until + 2 }) else { return }
+            for c in 0..<min(2, all.count) {
+                let (p, gap) = all[c], to = past + c * Backing.room
+                if gap == 1 { let at = written & (Backing.room - 1), a = min(frames, Backing.room - at); memcpy(to + at, p, a * 4); if a < frames { memcpy(to, p + a, (frames - a) * 4) } } else { for i in 0..<frames { to[(written + i) & (Backing.room - 1)] = p[i * gap] } }
+            }
+            written += frames
+            return
+        }
         parts.withUnsafeBufferPointer { m in
             for i in 0..<frames {
                 let x = max(0, first + Double(i) * k), j = Int(x), ok = done.indices.contains(j / step) && done[j / step] && (j + 1) * 4 + 3 < m.count

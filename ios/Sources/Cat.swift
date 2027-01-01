@@ -43,6 +43,7 @@ struct Cat: View {
             guard let song = player.current else { return }
             try? await Task.sleep(nanoseconds: 900_000_000)          // the song comes first
             guard !Task.isCancelled else { return }
+            while Steady.away { try? await Task.sleep(nanoseconds: 10_000_000_000); if Task.isCancelled { return } }      // nobody sees it dance
             let b = await Pulse.of(song.url)
             if !Task.isCancelled { beats = b }
         }
@@ -183,7 +184,12 @@ final class Bedtime: ObservableObject {
         stop()
         player = p
         if let minutes { until = Date().addingTimeInterval(minutes * 60) } else { afterSong = true; p.holdEnd = true }
-        let c = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
+        check()
+    }
+    // Seldom while there's time, often when it gets quieter
+    private func again(_ left: Double) {
+        let s = afterSong ? (left > 12 ? 2 : 0.2) : left > 45 ? min(10, left - 42) : 0.2
+        let c = Timer(timeInterval: s, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
         RunLoop.main.add(c, forMode: .common); clock = c
     }
     func stop() { clock?.invalidate(); clock = nil; until = nil; afterSong = false; player?.drowsy = 1; player?.holdEnd = false }
@@ -191,7 +197,7 @@ final class Bedtime: ObservableObject {
     private func check() {
         guard let p = player else { return stop() }
         let t = p.av.currentTime().seconds, left = until?.timeIntervalSinceNow ?? (t.isFinite && p.length > 0 ? p.length - t : 60)
-        if left <= (afterSong ? 0.35 : 0) { p.halt("The sleep timer ran out."); stop() } else { p.drowsy = min(1, left / (afterSong ? 8 : 40)) }      // quieter and quieter at the end
+        if left <= (afterSong ? 0.35 : 0) { p.halt("The sleep timer ran out."); stop() } else { p.drowsy = min(1, left / (afterSong ? 8 : 40)); again(left) }      // quieter and quieter at the end
     }
 }
 

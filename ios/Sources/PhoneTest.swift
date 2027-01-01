@@ -442,6 +442,7 @@ enum PhoneTest {
         let short = ["01", "03", "05"].map(song); var seen: [String] = [], tail: Float = -1; p.repeats = .all; p.start(short[0], from: short)
         for _ in 0..<130 { await wait(0.2); if let c = p.current?.id, seen.last != c { seen.append(c) } }; check(seen.count >= 4 && p.playing, "calm: \(seen.count) songs one after the other")
         p.volume = 0.3; p.fade = 3; seen = []; for _ in 0..<130 { await wait(0.2); tail = max(tail, p.tailVolume); if let c = p.current?.id, seen.last != c { seen.append(c) } }; check(seen.count >= 4 && tail > 0 && p.playing, "calm: \(seen.count) songs with crossfade, the end of one at \(tail)"); p.fade = 0; p.volume = 0
+        check(Steady.shared.holds >= 6, "calm: asked for patience \(Steady.shared.holds) times"); await wait(16); check(p.pace <= 1 || p.playing, "calm: looks at the time \(p.pace)x a second")
         d.set(true, forKey: "tune lyrics"); p.halt("test"); p.repeats = .off
     }
 
@@ -463,9 +464,17 @@ enum PhoneTest {
         for _ in 0..<60 { await wait(0.25); most = max(most, Ears.running.withLock { $0 }) }; let now = Ears.running.withLock { $0 }; check(now <= 1 && most <= 1, "steady: skipping 15 songs leaves \(now) at work, \(most) at most")
         // How busy is it? Time spent by all processors, in a minute of the real thing
         func busy() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
-        func share(_ away: Bool) async -> Double { Steady.pretend(away: away); await wait(4); let a = busy(), t = Date(); await wait(40); return (busy() - a) / Date().timeIntervalSince(t) }
-        let long = songs.first { $0.url.lastPathComponent.hasPrefix("20") }!; p.repeats = .one; p.start(long, from: [long]); await wait(3); let open = await share(false), one = Ears.running.withLock { $0 }, hidden = await share(true), two = Ears.running.withLock { $0 }; Steady.pretend(away: false)
-        check(hidden < open * 0.6 && one == 1 && two == 1, "steady: processor \(Int(open * 100))% with the app open, \(Int(hidden * 100))% in the background, still listening: \(one), \(two)"); p.halt("test"); p.repeats = .off
+        func share(_ away: Bool) async -> Double { Steady.rest(away); await wait(4); let a = busy(), t = Date(); await wait(25); return (busy() - a) / Date().timeIntervalSince(t) }
+        // A song nobody knows yet: 20 and 21 were only started so far
+        let long = songs.first { $0.url.lastPathComponent.hasPrefix("20") }!; p.repeats = .one; p.start(long, from: [long]); for _ in 0..<300 where Ears.running.withLock({ $0 }) == 0 && !Ears.shared.knows(long) { await wait(0.1) }; await wait(12)
+        let knew = Ears.shared.knows(long), one = Ears.running.withLock { $0 }, hidden = await share(true), two = Ears.running.withLock { $0 }
+        check(two == 0 && hidden < 0.1 && p.pace == 1 && p.playing, "steady: processor \(String(format: "%.1f", hidden * 100))% in the background, listening before: \(one), in the background: \(two), looks at the time \(p.pace)x a second")
+        Steady.rest(false); await wait(0.3); check(abs(p.position - p.av.currentTime().seconds) < 0.5 && p.pace == 10, "steady: opened again, the time is right at once: \(p.position), \(p.av.currentTime().seconds)")
+        for _ in 0..<600 where !Ears.shared.knows(long) { await wait(0.2) }; let saved = Ears.picked.withLock { $0 }; check(Ears.shared.knows(long) && (knew || saved > 10), "steady: goes on listening where it was, \(Int(saved)) seconds were kept, known before: \(knew)")
+        // The job for the night, without music
+        p.halt("test"); Steady.rest(true); let other = songs.first { $0.url.lastPathComponent.hasPrefix("12") }!, before = Ears.shared.knows(other), did = await Ears.shared.study(other, p); check(before || (did && Ears.shared.knows(other)), "steady: the night job listens to a song (known before: \(before))"); Steady.rest(false)
+        let most2 = Night.order(p, [Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[3].id), start: Date(), seconds: 900), Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[1].id), start: Date(), seconds: 90)]); check(most2.first == songs[3] && most2.dropFirst().first == songs[1], "steady: at night the most played songs come first")
+        p.halt("test"); p.repeats = .off
     }
 
     // Siri, places and photo cards

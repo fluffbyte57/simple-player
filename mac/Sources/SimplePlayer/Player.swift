@@ -64,7 +64,7 @@ final class Player: ObservableObject {
     var turned: (() -> Void)?                               // a song ended, was skipped or started over
     var roomChanged: (() -> Void)?                          // a 3D room appeared or went away
     var extraInfo: ((Song) -> [String: Any])?               // more for the lock screen
-    private var lastTick = 0.0
+    private var lastTick = 0.0                              // the second of the last look
     private var resumeAt: Double?                           // where to go once the song is ready
     private var keeping: Task<Void, Never>?, keptSecond = -1
     private var movedOnItsOwn = false, skipped = 0
@@ -85,9 +85,6 @@ final class Player: ObservableObject {
         fade = d.double(forKey: "fade")
         setLoudness()
         av.actionAtItemEnd = .pause
-        av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { if let self, self.fade > 0 || self.fading < 1 { self.crossfade(t.seconds) } }
-        }
         room.now = { [weak self] in self?.soundsNow() }
         room.spectrum = { [weak self] in guard let self, let feed = self.feed else { return nil }; return feed.spectrum(self.av.currentTime().seconds) }
 
@@ -98,9 +95,7 @@ final class Player: ObservableObject {
             self.tailFollows()
             self.tellMac()
         }.store(in: &watching)
-        av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { self?.tick(t.seconds) }
-        }
+        setPace()
         Output.whenChanged { [weak self] in MainActor.assumeIsolated { self?.headphones = Output.onHeadphones() } }
         mediaKeys()
         #if os(iOS)
@@ -288,7 +283,7 @@ final class Player: ObservableObject {
     var stopping: ((String) -> Void)?
     func halt(_ why: String = "you") { stopping?(why); av.pause() }
     // The same song once more, from the same second
-    func again(play: Bool = true) { guard let c = current else { return }; let t = av.currentTime().seconds; load(c, at: t.isFinite && t > 0 ? t : position, play: play) }
+    func again(play: Bool = true) { guard let c = current else { return }; let t = av.currentTime().seconds; load(c, at: t.isFinite && t > 0 ? t : away ? lastTick : position, play: play) }
 
     func previous() { if av.currentTime().seconds > 3 { seek(0) } else { step(-1) } }
 
@@ -306,10 +301,12 @@ final class Player: ObservableObject {
         fading = blending ? 0 : 1; setLoudness()
         readLyrics()
         feed?.stop()
-        feed = song.atmos == true && roomShown ? SceneFeed(song) : nil
+        feed = song.atmos == true && roomShown && !away ? SceneFeed(song) : nil
         paceFeed()
+        setPace()
 
-        let item = AVPlayerItem(url: song.url)
+        let item = early?.song == song ? AVPlayerItem(asset: early!.asset) : AVPlayerItem(url: song.url)
+        early = nil
         item.allowedAudioSpatializationFormats = .multichannel      // Atmos and surround in 3D; normal stereo stays untouched
         itemWatch = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] s in
             guard let self, let item, item === self.av.currentItem else { return }
@@ -322,6 +319,7 @@ final class Player: ObservableObject {
             guard let self, item === self.av.currentItem else { return }
             if self.repeats == .one { self.turned?(); self.seek(0); self.av.play() } else { self.step(1, byHand: false) }
         }
+        if away, play { almostOver?() }
         av.replaceCurrentItem(with: item)
         if play { av.play() }
         Task {
@@ -378,7 +376,7 @@ final class Player: ObservableObject {
         tailMade?(item)
         x.player.automaticallyWaitsToMinimizeStalling = false; x.player.actionAtItemEnd = .pause; x.player.volume = 0
         x.player.replaceCurrentItem(with: item)
-        tail = x
+        tail = x; setPace()
         Task {
             for _ in 0..<100 where item.status == .unknown { try? await Task.sleep(nanoseconds: 50_000_000) }
             guard tail === x, item.status == .readyToPlay, x.player.status == .readyToPlay else { return }
@@ -421,7 +419,7 @@ final class Player: ObservableObject {
 
     private func dropTail() {
         guard let x = tail else { return }
-        tail = nil; x.clock?.invalidate()
+        tail = nil; x.clock?.invalidate(); setPace()
         Task { let v = x.player.volume; for i in 1...5 where v > 0 { x.player.volume = v * Float(5 - i) / 5; try? await Task.sleep(nanoseconds: 12_000_000) }; x.player.pause(); x.player.replaceCurrentItem(with: nil) }
     }
 
@@ -442,14 +440,60 @@ final class Player: ObservableObject {
         av.seek(to: CMTime(seconds: seconds, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero) { _ in Task { @MainActor in self.tellMac() } }
     }
 
-    private func tick(_ t: Double) {
+    // MARK: How often the second is looked at
+    // Ten times a second on screen, thirty times while two songs blend. In the background nobody sees it, and every look
+    // wakes the iPhone up, so once a second is enough there.
+    private var ticking: Any?, beat = 0
+    private(set) var pace = 0
+    private func setPace() {
+        let want = incoming > 0 || fading < 1 || tail != nil ? 30 : away ? 1 : 10
+        guard want != pace else { return }
+        pace = want; beat = 0
+        if let t = ticking { av.removeTimeObserver(t) }
+        ticking = av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: CMTimeScale(want)), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.fade > 0 || self.fading < 1 { self.crossfade(t.seconds) }
+                self.beat += 1
+                if self.pace < 30 || self.beat % (self.away ? 30 : 3) == 0 { self.tick(t.seconds) }
+                // Not from in here: this very observer may be taken away
+                DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.setPace() } }
+            }
+        }
+    }
+
+    // The app went to the background or came back. Back there only the music counts: nothing is drawn, no 3D room is unpacked.
+    var away = false {
+        didSet {
+            guard away != oldValue else { return }
+            let t = av.currentTime().seconds
+            if t.isFinite, current != nil { tick(t, all: true) }
+            setPace(); openRoom()
+        }
+    }
+    var almostOver: (() -> Void)?                           // the next song is about to begin
+
+    // The file of the next song is opened a little early, so there's hardly a gap between two songs
+    private var early: (song: Song, asset: AVURLAsset)?
+    private func prepareNext(_ t: Double) {
+        guard playing, length > 1, length - t < 15, repeats != .one, !queue.isEmpty, place + 1 < queue.count || repeats == .all else { return }
+        let s = queue[place + 1 < queue.count ? place + 1 : 0].song
+        guard early?.song != s else { return }
+        let a = AVURLAsset(url: s.url); early = (s, a)
+        Task { _ = try? await a.load(.tracks, .duration, .isPlayable) }
+    }
+
+    private func tick(_ t: Double, all: Bool = false) {
         guard resumeAt == nil else { return }
         // Only time that really played counts, not jumps
         let passed = t - lastTick
         lastTick = t
-        if playing, passed > 0, passed < 0.7, let c = current { heard?(c, passed) }
+        if playing, passed > 0, passed < (away || all ? 4 : 0.7), let c = current { heard?(c, passed) }
+        prepareNext(t)
+        if away { if playing, length > 1, length - t < 5 { almostOver?() } }
+        if t.isFinite, abs(Int(t) - keptSecond) >= (away ? 10 : 1) { keptSecond = Int(t); keepPosition() }
+        if away && !all { return }                          // everything below is for the screen
         if !dragging { position = t }
-        if t.isFinite, Int(t) != keptSecond { keptSecond = Int(t); keepPosition() }
         guard let lines = lyrics, lines[0].time != nil else { return }
         let i = lines.lastIndex { $0.time! <= t } ?? -1
         if i != lyricIndex { lyricIndex = i }
@@ -520,11 +564,14 @@ final class Player: ObservableObject {
         didSet {
             guard roomShown != oldValue else { return }
             roomChanged?()
-            feed?.stop(); feed = nil
-            if roomShown, let c = current, c.atmos == true { feed = SceneFeed(c); paceFeed(); feed?.seek(av.currentTime().seconds) }
+            openRoom()
         }
     }
     #endif
+    private func openRoom() {
+        feed?.stop(); feed = nil
+        if roomShown, !away, let c = current, c.atmos == true { feed = SceneFeed(c); paceFeed(); feed?.seek(av.currentTime().seconds) }
+    }
 
     private func paceFeed() { feed?.clock = { [weak av] in av?.currentTime().seconds ?? 0 } }
 

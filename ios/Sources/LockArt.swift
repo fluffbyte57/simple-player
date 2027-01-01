@@ -43,7 +43,15 @@ enum LockArt {
         }
     }
 
+    // Also asked for with the screen locked, so it's made once and then kept
     static func still(_ song: Song, _ size: CGSize) async -> UIImage? {
+        let file = folder.appendingPathComponent("\(Covers.key(song))-\(min(1290, max(600, Int(size.width)))).jpg")
+        if let i = UIImage(contentsOfFile: file.path) { return i }
+        guard let i = await draw(song, size) else { return nil }
+        try? i.jpegData(compressionQuality: 0.9)?.write(to: file, options: .atomic)
+        return i
+    }
+    private static func draw(_ song: Song, _ size: CGSize) async -> UIImage? {
         guard let cover = await Library.cover(song.url), let layers = Layers(cover, width: min(1290, max(600, Int(size.width)))) else { return nil }
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
         return UIGraphicsImageRenderer(size: CGSize(width: layers.width, height: layers.height), format: format).image { c in

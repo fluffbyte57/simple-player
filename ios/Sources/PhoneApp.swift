@@ -4,6 +4,7 @@ import SwiftUI
 struct SimplePlayerApp: App {
     @StateObject private var player = Player.shared
     @Environment(\.scenePhase) private var phase
+    init() { Night.shared.sign() }
 
     var body: some Scene {
         WindowGroup {

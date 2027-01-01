@@ -29,7 +29,7 @@ plist "$APP/Info.plist" SimplePlayer '<key>CFBundleIdentifier</key><string>io.gi
 <key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundleLocalizations</key><array><string>en</string></array>
 <key>CFBundlePackageType</key><string>APPL</string><key>LSRequiresIPhoneOS</key><true/><key>UILaunchScreen</key><dict/>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
-<key>UIBackgroundModes</key><array><string>audio</string><string>location</string></array>
+<key>UIBackgroundModes</key><array><string>audio</string><string>location</string><string>processing</string></array><key>BGTaskSchedulerPermittedIdentifiers</key><array><string>io.github.simple-player.night</string></array>
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 <key>NSLocationWhenInUseUsageDescription</key><string>Remembers where you listened to a song, for the map in Replay. It stays on your iPhone.</string>
 <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>With "Always", the map in Replay also knows about songs you play while the iPhone is locked. It stays on your iPhone.</string>
@@ -82,9 +82,10 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Bleep swears</string><key>Key</key><string>bleep</string><key>DefaultValue</key><false/></dict>
 <dict><key>Type</key><string>PSMultiValueSpecifier</string><key>Title</key><string>Sound</string><key>Key</key><string>bleep sound</string><key>DefaultValue</key><string>scratch</string><key>Titles</key><array><string>Record scratch</string><string>Classic beep</string></array><key>Values</key><array><string>scratch</string><string>beep</string></array></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Extra careful</string><key>Key</key><string>bleep careful</string><key>DefaultValue</key><false/></dict>
-<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Lyrics</string><key>FooterText</key><string>Listens to the singer once per song, on this iPhone, so words light up and get bleeped at the right moment. Not in Low Power Mode or below 20% battery.</string></dict>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Lyrics</string><key>FooterText</key><string>Listens to the singer once per song, on this iPhone, so words light up and get bleeped at the right moment. Only while the app is open, and at night on the charger. Not in Low Power Mode or below 20% battery.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Fine-tune lyrics</string><key>Key</key><string>tune lyrics</string><key>DefaultValue</key><true/></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Last song</string><key>Key</key><string>heard last</string><key>DefaultValue</key><string>None yet</string></dict>
+<dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>At night</string><key>Key</key><string>night last</string><key>DefaultValue</key><string>Not yet</string></dict>
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>If the music stops</string><key>FooterText</key><string>The last time it stopped without you, and why. "Why it stopped.txt" in the Simple Player folder in Files has the whole list.</string></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Last time</string><key>Key</key><string>why stopped</string><key>DefaultValue</key><string>It hasn't</string></dict>
 <dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Siri</string><key>FooterText</key><string>What Siri asked the app for last, and what came of it. Handy when it plays the wrong song.</string></dict>
