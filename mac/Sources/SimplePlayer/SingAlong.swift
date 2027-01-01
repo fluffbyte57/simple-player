@@ -45,10 +45,11 @@ private struct SungList: View {
     let clock: () -> Double
     let seek: (Double) -> Void
     let held: ((Int) -> Void)?
-    @State private var browsing = false             // scrolled by hand, so don't jump away
-    @State private var moving = false               // the finger, or the swing after it
-    @State private var touched = 0
+    @State private var until: Date?                 // scrolled by hand, so don't jump away before this
+    private var browsing: Bool { until != nil }
     private static let patience = 7.0               // seconds of rest before it goes back to the line being sung
+    // While it's moving there's no end yet. Half a minute is only for the case that nobody says it has stopped.
+    private func touched(_ moving: Bool) { until = Date().addingTimeInterval(moving ? 30 : SungList.patience) }
 
     init(lines: [LyricLine], time: Double, playing: Bool, size: CGFloat, clock: @escaping () -> Double, seek: @escaping (Double) -> Void, held: ((Int) -> Void)?) {
         parts = Part.of(lines); timed = lines.contains { $0.time != nil }
@@ -67,30 +68,21 @@ private struct SungList: View {
                         let state = state(n, now, p.start == start)
                         PartView(part: p, state: state, away: timed && !browsing && state != .now ? min(4, abs(p.order - here)) : 0, size: size, moving: playing && state == .now, still: playing || state != .now ? 0 : time, clock: clock)
                             .equatable()
-                            .onTapGesture { if timed { browsing = false; seek(p.start) } }
+                            .onTapGesture { if timed { until = nil; seek(p.start); follow(scroll, n) } }
                             .onLongPressGesture(minimumDuration: 0.4) { if let l = p.line { held?(l.id) } }
                             .padding(.horizontal, SungList.room).id(p.id)      // every line is as wide as the view, so scrolling to one never goes sideways
                     }
                 }.padding(.top, 14).padding(.bottom, timed ? 260 : 40)
             }
             .scrollIndicators(.never)
-            .modifier(ByHand { on in moving = on; browsing = true; touched += 1 })
+            .modifier(ByHand { touched($0) })
             .mask { VStack(spacing: 0) { fade(.bottom).frame(height: 24); Color.black; fade(.top).frame(height: 70) } }
             .padding(.horizontal, -SungList.room)       // after the mask, or the mask cuts the extra room off again
-            .task(id: touched) {
-                // It only starts counting when the lyrics stand still
-                guard touched > 0, !moving else { return }
-                try? await Task.sleep(nanoseconds: UInt64(SungList.patience * 1e9))
-                guard !Task.isCancelled, !moving else { return }
-                #if DEBUG && os(iOS)
-                PhoneTest.say("scrolling: patience is over")
-                #endif
-                browsing = false
-            }
+            // Looked at while the song goes on. When it's paused, the lyrics stay where you left them.
+            .onChange(of: Int(time * 4)) { _ in if let u = until, Date() > u { until = nil; follow(scroll, self.now) } }
             #if DEBUG && os(iOS)
-            .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let t = n.object as? String, t.hasPrefix("finger") { moving = t == "finger down"; browsing = true; touched += 1 } }
+            .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let t = n.object as? String, t.hasPrefix("finger") { touched(t == "finger down") } }
             #endif
-            .onChange(of: browsing) { b in if !b { follow(scroll, self.now) } }
             .onAppear { let n = now; DispatchQueue.main.async { if let n, n > 0 { scroll.scrollTo(parts[n].id, anchor: spot) } } }      // opened halfway through a song
             .onChange(of: now) { n in if !browsing { follow(scroll, n) } }
         }

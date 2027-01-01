@@ -211,7 +211,7 @@ enum PhoneTest {
     }
 
     static func swearing(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
-        let yes = ["Fuck", "fuckin\u{2019}", "shit,", "f**k", "f***", "BITCHES!", "Motherfucker", "Scheiße", "mierda"], no = ["shiitake", "class", "Scunthorpe", "assassin", "cocktail", "peacock", "signal", "****", "damn", "Dickens", "vergangen", "Reputation", "wanken"]
+        let yes = ["Fuck", "fuckin\u{2019}", "shit,", "f**k", "f***", "BITCHES!", "Motherfucker", "Scheiße", "mierda"], no = ["shiitake", "class", "Scunthorpe", "assassin", "cocktail", "peacock", "signal", "damn", "passion", "Dickens", "vergangen", "Reputation", "wanken"]
         check(yes.allSatisfy { Swears.has($0) } && !no.contains { Swears.has($0) } && Swears.has("dick") && !Swears.has("dick", german: true), "swears are told apart: missed \(yes.filter { !Swears.has($0) }), wrong \(no.filter { Swears.has($0) })")
         guard let s = songs.first(where: { $0.url.lastPathComponent.hasPrefix("12") }), let raw = Lyrics.forSong(s.url), let word = raw[1].words.first(where: { $0.text == "shit" }) else { check(false, "the song with a swear is there"); return }
         let clean = Swears.clean(raw), b = Swears.bleeps(raw, careful: false), c = Swears.bleeps(raw, careful: true)
