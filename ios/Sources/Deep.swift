@@ -100,7 +100,7 @@ enum Deep {
 
     // Red is water, green is sky, blue is leaves; soft at the edges. Nil when there's hardly anything to move.
     static func life(_ c: CGImage, _ h: Int = side) -> [UInt8]? {
-        let file = folder.appendingPathComponent(name(c) + "-life1")
+        let file = folder.appendingPathComponent(name(c) + "-life2")
         if let d = take(file) { return d.count == side * h * 4 ? [UInt8](d) : nil }
         lock.lock(); defer { lock.unlock() }
         if eyes == nil {
@@ -117,20 +117,56 @@ enum Deep {
         let p = a.dataPointer.assumingMemoryBound(to: Int32.self)
         for y in 0..<rows { for x in 0..<cols { let i = Int(p[y * down + x * right]), k = eyes.kinds.indices.contains(i) ? Int(eyes.kinds[i]) : 0; count[k] += 1; if k > 0 { part[k - 1][y * cols + x] = 1 } } }
         lastSeen = count
+        if count[1] > 0 { part[0] = byColor(c, part, cols, rows) }
         guard count[1] + count[2] + count[3] > rows * cols / 50 else { put([0], file); return nil }
         var out = [UInt8](repeating: 0, count: side * h * 4)
         for k in 0..<3 where count[k + 1] > 0 {
             // A little smaller than what was found, then soft, so nothing that should stay still is pulled along
-            let inner = spread(part[k], cols, rows, 3, near: false); var big = [Float](repeating: 0, count: side * h), soft = big, src = inner
+            let inner = k == 0 ? part[k] : spread(part[k], cols, rows, 3, near: false), n = k == 0 ? 7 : 13; var big = [Float](repeating: 0, count: side * h), soft = big, src = inner
             src.withUnsafeMutableBytes { r in big.withUnsafeMutableBytes { o in soft.withUnsafeMutableBytes { s in
                 var i = vImage_Buffer(data: r.baseAddress!, height: UInt(rows), width: UInt(cols), rowBytes: cols * 4), b = vImage_Buffer(data: o.baseAddress!, height: UInt(h), width: UInt(side), rowBytes: side * 4), e = vImage_Buffer(data: s.baseAddress!, height: UInt(h), width: UInt(side), rowBytes: side * 4)
-                vImageScale_PlanarF(&i, &b, nil, vImage_Flags(kvImageNoFlags)); let box = [Float](repeating: 1 / 13, count: 13)
-                vImageSepConvolve_PlanarF(&b, &e, nil, 0, 0, box, 13, box, 13, 0, 0, vImage_Flags(kvImageEdgeExtend))
+                vImageScale_PlanarF(&i, &b, nil, vImage_Flags(kvImageNoFlags)); let box = [Float](repeating: 1 / Float(n), count: n)
+                vImageSepConvolve_PlanarF(&b, &e, nil, 0, 0, box, UInt32(n), box, UInt32(n), 0, 0, vImage_Flags(kvImageEdgeExtend))
             } } }
             for i in 0..<side * h { out[i * 4 + k] = UInt8(max(0, min(1, soft[i])) * 255) }
         }
         put(out, file)
         return out
+    }
+
+    // The model only knows roughly where the water is. So the picture itself is asked: which colours does its water have,
+    // and which ones do the trees, rocks and boats have? A dot has to fit in colour, too. Small gaps in the water that have
+    // the right colour are added.
+    private static func byColor(_ c: CGImage, _ part: [[Float]], _ w: Int, _ h: Int) -> [Float] {
+        let px = bytes(c, w, h), n = w * h, water = part[0], sure = spread(water, w, h, 6, near: false), about = spread(water, w, h, 12, near: true), bins = 14
+        func bin(_ i: Int) -> (Int, Int, Int) { (Int(px[i * 4]) * bins / 256, Int(px[i * 4 + 1]) * bins / 256, Int(px[i * 4 + 2]) * bins / 256) }
+        var yes = [Float](repeating: 0, count: bins * bins * bins), no = yes, all: (Float, Float) = (0, 0)
+        for i in 0..<n {
+            let (r, g, b) = bin(i), k = (r * bins + g) * bins + b
+            if sure[i] > 0 { yes[k] += 1; all.0 += 1 } else if water[i] == 0, part[1][i] == 0 { no[k] += 1; all.1 += 1 }       // the sky may have the same colours, that's fine
+        }
+        guard all.0 > 200, all.1 > 200 else { return spread(water, w, h, 3, near: false) }
+        // Neighbouring colours count a little, so there are no gaps between the shades
+        func soft(_ a: [Float]) -> [Float] {
+            var out = a
+            for r in 0..<bins { for g in 0..<bins { for b in 0..<bins { var s: Float = 0
+                for (x, y, z) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] { let p = r + x, q = g + y, t = b + z; if p >= 0, q >= 0, t >= 0, p < bins, q < bins, t < bins { s += a[(p * bins + q) * bins + t] } }
+                out[(r * bins + g) * bins + b] += s * 0.35 } } }
+            return out
+        }
+        let y = soft(yes), o = soft(no)
+        var fit = [Float](repeating: 0, count: n)
+        for i in 0..<n where about[i] > 0 && part[1][i] == 0 && part[2][i] == 0 {
+            let (r, g, b) = bin(i), k = (r * bins + g) * bins + b, a = (y[k] + 0.5) / all.0, z = (o[k] + 0.5) / all.1, p = a / (a + z)
+            fit[i] = water[i] > 0 ? max(0, min(1, (p - 0.22) / 0.2)) : max(0, min(1, (p - 0.6) / 0.2))
+        }
+        // Single dots follow the ones around them
+        var calm = fit, src = fit; let box = [Float](repeating: 1 / 5, count: 5)
+        src.withUnsafeMutableBytes { r in calm.withUnsafeMutableBytes { o in
+            var i = vImage_Buffer(data: r.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), e = vImage_Buffer(data: o.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
+            vImageSepConvolve_PlanarF(&i, &e, nil, 0, 0, box, 5, box, 5, 0, 0, vImage_Flags(kvImageEdgeExtend))
+        } }
+        return calm.map { max(0, min(1, ($0 - 0.45) / 0.3)) }
     }
 
     // What's near isn't sky, even if it was taken for it. A wide margin, because the sky moves past it.
@@ -366,10 +402,10 @@ final class Space {
             o.x += a * 0.0042 * (sin(q.y * k + q.x * 7 - R * 3 * time) + 0.6 * sin(q.y * k * 0.61 - q.x * 13 - R * 2 * time + 1.3));
             o.y += a * 0.0026 * sin(q.y * k * 0.8 + q.x * 11 - R * 4 * time + 0.7);
         }
-        if (m.b > 0.01) {                                       // leaves: gusts that run through, and a little flutter
+        if (m.b > 0.01) {                                       // leaves: only a breath of wind, trees have to stand
             float w = q.x * 9 + q.y * 5 + 1.7 * sin(q.y * 17) + 1.3 * sin(q.x * 23 + q.y * 9), g = 0.65 + 0.35 * sin(R * time - q.x * 4);
-            o += m.b * g * float2(0.0075, 0.0022) * (sin(R * 2 * time - w) + 0.45 * sin(R * 3 * time - w * 1.9));
-            o += m.b * 0.0014 * float2(sin(R * 9 * time + q.y * 190 + q.x * 60), cos(R * 8 * time + q.x * 170));
+            o += m.b * g * float2(0.0013, 0.0004) * (sin(R * 2 * time - w) + 0.45 * sin(R * 3 * time - w * 1.9));
+            o += m.b * 0.0004 * float2(sin(R * 9 * time + q.y * 190 + q.x * 60), cos(R * 8 * time + q.x * 170));
         }
         c = color.sample(s, q + o).rgb;
         if (m.r > 0.01) c *= 1 + m.r * 0.10 * sin(q.y * 150 + q.x * 31 - R * 3 * time) * smoothstep(0.25, 0.8, max(c.r, max(c.g, c.b)));       // glitter

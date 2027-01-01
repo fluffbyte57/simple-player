@@ -448,11 +448,12 @@ enum PhoneTest {
                 save(CGDataProvider(data: Data(f) as CFData).flatMap { CGImage(width: m.width, height: m.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: m.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: $0, decode: nil, shouldInterpolate: false, intent: .defaultIntent) }, "life-\(i)-a-parts")
                 let f0 = space.picture(moving, .zero, time: 0, 700, 700), f1 = space.picture(moving, .zero, time: 0.2, 700, 700), f2 = space.picture(moving, .zero, time: 1, 700, 700); save(f0, "life-\(i)-b-0"); save(f1, "life-\(i)-c-20"); save(space.picture(moving, .zero, time: 0.45, 700, 700), "life-\(i)-d-45")
                 if let f0, let f1, let f2 {
-                    let a = Deep.bytes(f0, 350, 350), b = Deep.bytes(f1, 350, 350), e = Deep.bytes(f2, 350, 350); var inside = 0, outside = 0, loop = 0, diff = [UInt8](repeating: 0, count: 350 * 350)
+                    let a = Deep.bytes(f0, 350, 350), b = Deep.bytes(f1, 350, 350), e = Deep.bytes(f2, 350, 350); var inside = 0, outside = 0, loop = 0, sum = [0, 0, 0], dots = [0, 0, 0], diff = [UInt8](repeating: 0, count: 350 * 350)
                     for y in 0..<350 { for x in 0..<350 { let j = (y * 350 + x) * 4, d = (0..<3).map { abs(Int(a[j + $0]) - Int(b[j + $0])) }.max()!; loop = max(loop, (0..<3).map { abs(Int(a[j + $0]) - Int(e[j + $0])) }.max()!); diff[y * 350 + x] = UInt8(min(255, d * 6))
                         let u = Int((Float(x) / 350 - 0.5) / Space.zoom * Float(m.width) + Float(m.width) / 2), v = Int((Float(y) / 350 - 0.5) / Space.zoom * Float(m.height) + Float(m.height) / 2), k = (v * m.width + u) * 4
+                        for q in 0..<3 where f[k + q] > 200 { sum[q] += d; dots[q] += 1 }
                         if d > 5 { if Int(f[k]) + Int(f[k + 1]) + Int(f[k + 2]) > 0 { inside += 1 } else { outside += 1 } } } }
-                    save(grey(diff, 350, 350), "life-\(i)-e-difference"); check(inside > 300 && outside < 40 && loop < 4, "living: \(s.title): water, sky, leaves \(seen[1...].map { $0 * 100 / max(1, seen.reduce(0, +)) }) percent, \(inside) dots moved, \(outside) that shouldn't, the loop is off by \(loop), \(String(format: "%.2f", took)) s")
+                    save(grey(diff, 350, 350), "life-\(i)-e-difference"); check(inside > 300 && outside < 40 && loop < 4, "living: \(s.title): water, sky, leaves \(seen[1...].map { $0 * 100 / max(1, seen.reduce(0, +)) }) percent, \(inside) dots moved, \(outside) that shouldn't, the loop is off by \(loop), change in water, sky, leaves \((0..<3).map { String(format: "%.1f", Double(sum[$0]) / Double(max(1, dots[$0]))) }.joined(separator: ", ")), \(String(format: "%.2f", took)) s")
                 }
             } else { say("living: nothing to move in \(s.title), \(seen), \(String(format: "%.2f", took)) s") }
             // A video to look at, exactly as the lock screen gets it
