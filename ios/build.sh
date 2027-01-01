@@ -4,7 +4,7 @@
 #   ios/build.sh simulator   build/SimplePlayer.app with the self test, for the iPhone simulator
 set -euo pipefail
 cd "$(dirname "$0")"
-if [ "${1:-phone}" = simulator ]; then SDK=iphonesimulator; if [ "$(uname -m)" = x86_64 ]; then TARGET=x86_64-apple-ios16.0-simulator; RID=iossimulator-x64; else TARGET=arm64-apple-ios16.0-simulator; RID=iossimulator-arm64; fi; FLAGS=(-Onone -DDEBUG -whole-module-optimization -num-threads 4); PLATFORM=iPhoneSimulator
+if [ "${1:-phone}" = simulator ]; then SDK=iphonesimulator; if [ "$(uname -m)" = x86_64 ]; then TARGET=x86_64-apple-ios16.0-simulator; RID=iossimulator-x64; else TARGET=arm64-apple-ios16.0-simulator; RID=iossimulator-arm64; fi; FLAGS=("${OPT:--Onone}" -DDEBUG -whole-module-optimization -num-threads 4); PLATFORM=iPhoneSimulator
 else SDK=iphoneos; TARGET=arm64-apple-ios16.0; RID=ios-arm64; FLAGS=(-O -whole-module-optimization); PLATFORM=iPhoneOS; fi
 rm -rf build; APP=build/SimplePlayer.app; FW="$APP/Frameworks/decoder.framework"; mkdir -p "$FW"
 

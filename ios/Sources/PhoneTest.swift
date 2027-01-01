@@ -29,6 +29,8 @@ final class Shaking: NSObject {
     func stop() -> (CGFloat, Int) { link?.invalidate(); return (zip(xs, xs.dropFirst()).reduce(0) { $0 + abs($1.1 - $1.0) }, xs.count) }
 }
 
+@_silgen_name("proc_pid_rusage") private func processUsage(_ pid: Int32, _ flavor: Int32, _ out: UnsafeMutableRawPointer) -> Int32
+
 @MainActor
 enum PhoneTest {
     static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide"), photo = Notification.Name("test.photo"), look = Notification.Name("test.look"), finger = Notification.Name("test.finger"), page = Notification.Name("test.page")
@@ -57,6 +59,7 @@ enum PhoneTest {
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("queue") { p.volume = 0; p.start(songs[0], from: songs); await party(p, check); await upNext(p, Array(songs.prefix(5)), check); await browse(p, songs, check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("midnight") { await midnight(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("calm") { await calm(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("steady") { await steady(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("ears") { await ears(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
@@ -414,6 +417,32 @@ enum PhoneTest {
         let past = TimeCapsule(f); if let x = past.closed { past.throwAway(x) }; past.seal(paper, "hello", now: Date().addingTimeInterval(-800 * 86400)); check(past.closed == nil && past.ready != nil, "capsule: ready when its day has come"); if let x = past.ready { past.open(x) }; check(past.ready == nil && TimeCapsule(f).old.count == 1, "capsule: opened once"); try? FileManager.default.removeItem(at: f)
         post.post(name: tab, object: 2); await wait(1); post.post(name: page, object: "capsule"); await wait(1.5); await shot("g-capsule-new")
         let item = TimeCapsule.shared.seal(paper, "Dear me, I hope the cat is still here."); await wait(1); await shot("g-capsule-closed"); post.post(name: show, object: item); await wait(1.5); await shot("g-capsule-open"); post.post(name: show, object: "no capsule"); TimeCapsule.shared.throwAway(item); post.post(name: page, object: nil); await wait(1)
+    }
+
+    // How much the app does while another one is on screen and the music plays, with the player left open. The test script
+    // opens the Settings app at "h-away", so this is the real background.
+    static func calm(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        func now() -> (cpu: Double, work: Double, wakes: Double, memory: Double) {
+            var r = rusage(), i = rusage_info_v4(); getrusage(RUSAGE_SELF, &r)
+            _ = withUnsafeMutablePointer(to: &i) { processUsage(getpid(), 4, UnsafeMutableRawPointer($0)) }
+            return (Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6, Double(i.ri_instructions) / 1e6, Double(i.ri_interrupt_wkups + i.ri_pkg_idle_wkups), Double(i.ri_phys_footprint) / 1_048_576)
+        }
+        func measure(_ what: String, _ s: Double = 40) async {
+            let a = now(), t = Date(); var top = a.memory; while Date().timeIntervalSince(t) < s { await wait(2); top = max(top, now().memory) }
+            let b = now(), d = Date().timeIntervalSince(t); say("calm: \(what): " + String(format: "processor %.2f%%, %.1f million steps a second, %.0f wake-ups a second, memory %.0f MB, at most %.0f", (b.cpu - a.cpu) / d * 100, (b.work - a.work) / d, (b.wakes - a.wakes) / d, b.memory, top))
+        }
+        func song(_ n: String) -> Song { songs.first { $0.url.lastPathComponent.hasPrefix(n) }! }
+        let d = UserDefaults.standard; d.set(true, forKey: "bleep"); d.set(true, forKey: "tune lyrics"); p.volume = 0; p.repeats = .one
+        NotificationCenter.default.post(name: openPlayer, object: nil); p.start(song("11"), from: songs); await wait(2); await shot("h-away"); await wait(5)
+        check(UIApplication.shared.applicationState == .background, "calm: really in the background")
+        p.start(song("20"), from: [song("20")]); await wait(4); await measure("a new song with lyrics"); check(p.playing, "calm: still playing")
+        d.set(false, forKey: "tune lyrics"); p.start(song("12"), from: [song("12")]); await wait(8); await measure("a song with a swear, nothing to listen to"); check(p.playing, "calm: still playing")
+        d.set(false, forKey: "bleep"); p.start(song("13"), from: [song("13")]); await wait(6); await measure("a plain song"); check(p.playing, "calm: still playing")
+        // From song to song, without and with crossfade
+        let short = ["01", "03", "05"].map(song); var seen: [String] = [], tail: Float = -1; p.repeats = .all; p.start(short[0], from: short)
+        for _ in 0..<130 { await wait(0.2); if let c = p.current?.id, seen.last != c { seen.append(c) } }; check(seen.count >= 4 && p.playing, "calm: \(seen.count) songs one after the other")
+        p.volume = 0.3; p.fade = 3; seen = []; for _ in 0..<130 { await wait(0.2); tail = max(tail, p.tailVolume); if let c = p.current?.id, seen.last != c { seen.append(c) } }; check(seen.count >= 4 && tail > 0 && p.playing, "calm: \(seen.count) songs with crossfade, the end of one at \(tail)"); p.fade = 0; p.volume = 0
+        d.set(true, forKey: "tune lyrics"); p.halt("test"); p.repeats = .off
     }
 
     // Hours of listening in a few minutes: calls, lost headphones, skipping, and how busy it is with the screen locked
