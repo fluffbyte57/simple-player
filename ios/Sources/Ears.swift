@@ -119,7 +119,7 @@ final class Ears: ObservableObject {
             i += 1
             // Taking breaks. In the background iOS closes an app that is busy for a whole minute, and then the music is gone.
             let spent = Date().timeIntervalSince(began)
-            try? await Task.sleep(nanoseconds: UInt64(min(20, spent * (Steady.away ? 4 : 0.5)) * 1e9))
+            try? await Task.sleep(nanoseconds: UInt64(min(90, spent * (Steady.away ? 4 : 0.5)) * 1e9))
             if let early, !Steady.away, !Task.isCancelled, [3, 6, 12, 22].contains(i) { await early(out, Double(out.count) / Unmix.rate) }
         }
         return out

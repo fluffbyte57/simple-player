@@ -14,7 +14,7 @@ Everything here is built on the `beta-crunch` branch. Each part goes out as its 
 | 1.9.7 | **Drop at midnight** with a countdown, **time capsule** | done |
 | 1.9.8 | **Record scratch** over swears, lyrics on time from the first line, calm scrolling | done, to be tried |
 | 1.9.9 | A shorter scratch | done |
-| 1.9.10 | **The music doesn't stop by itself:** less work in the background, Bluetooth comes back, and a list of reasons | being tested |
+| 1.9.10 | **The music doesn't stop by itself:** less work in the background, Bluetooth comes back, and a list of reasons | done, to be tried over some days |
 | 2.0.0 | Public and stable, only after the owner says go | |
 
 ## How each part works
