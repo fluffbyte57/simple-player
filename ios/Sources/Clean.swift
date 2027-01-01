@@ -79,7 +79,7 @@ final class Explicit: ObservableObject {
 
     func refresh(_ library: [String: Song]) async {
         let all = library.values.map { ($0.url, Playlist.short($0.id)) }
-        songs = await Task.detached(priority: .utility) {
+        let found = await Task.detached(priority: .utility) { () -> Set<String> in
             let old = (try? Data(contentsOf: Explicit.file)).flatMap { try? JSONDecoder().decode([String: Known].self, from: $0) } ?? [:]
             func changed(_ u: URL) -> Double { ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0 }
             var new: [String: Known] = [:]
@@ -92,6 +92,7 @@ final class Explicit: ObservableObject {
             try? JSONEncoder().encode(new).write(to: Explicit.file, options: .atomic)
             return Set(new.filter(\.value.explicit).keys)
         }.value
+        if found != songs { songs = found }
     }
 
     // The advisory in an MP4 file: 1 or 4 is explicit, 2 is a clean version. It sits in moov > udta > meta > ilst > rtng > data.

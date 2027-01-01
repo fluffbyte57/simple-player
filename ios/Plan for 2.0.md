@@ -19,6 +19,7 @@ Everything here is built on the `beta-crunch` branch. Each part goes out as its 
 | 1.9.12 | **3D covers** in the player and on the lock screen, expanded lock screen picture as an experiment | first version, being tuned |
 | 1.9.13 | Lock screen covers ahead of time on the charger, faster, and expanded by a model | first version, being tuned |
 | 1.9.14 | The screen stays on with lyrics, stronger 3D movement | first version |
+| 1.9.15 | All lyrics fine-tuned on the charger, clean edges, less work when opening | first version |
 | 2.0.0 | Public and stable, only after the owner says go | |
 
 ## How each part works

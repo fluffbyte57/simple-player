@@ -527,7 +527,9 @@ enum PhoneTest {
         check(cut == nil && saved > 5 && saved < n - 5 && whole.count > 1_000_000 && rest == whole && other2 == 0, "steady: an interrupted song goes on where it was: \(Int(saved)) of \(Int(n)) seconds were kept, the same in the end: \(rest == whole), not used for another song: \(other2 == 0)")
         UserDefaults.standard.set(true, forKey: "tune lyrics")
         // The job for the night, without music
-        p.halt("test"); Steady.rest(true); let other = songs.first { $0.url.lastPathComponent.hasPrefix("12") }!, before = Ears.shared.knows(other), did = await Ears.shared.study(other, p); check(before || (did && Ears.shared.knows(other)), "steady: the night job listens to a song (known before: \(before))"); Steady.rest(false)
+        p.halt("test"); let other = songs.first { $0.url.lastPathComponent.hasPrefix("12") }!, before = Ears.shared.knows(other); for _ in 0..<600 where Ears.shared.jobs > 0 { await wait(0.1) }
+        Indexing.shared.start(p, [other]); for _ in 0..<1500 where !Indexing.shared.lyrics && !Ears.shared.knows(other) { await wait(0.2) }; await wait(3); let bar = Indexing.shared.running; Indexing.shared.giveWay()     // somebody skips: it starts that song once more
+        for _ in 0..<1500 where Indexing.shared.running { await wait(0.2) }; check(Ears.shared.knows(other) && (bar || before), "steady: on the charger it listens to a song (known before: \(before), bar: \(bar))")
         let most2 = Night.order(p, [Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[3].id), start: Date(), seconds: 900), Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[1].id), start: Date(), seconds: 90)]); check(most2.first == songs[3] && most2.dropFirst().first == songs[1], "steady: at night the most played songs come first")
         p.halt("test"); p.repeats = .off
     }

@@ -110,7 +110,8 @@ final class Player: ObservableObject {
         scanning = true
         let root = folder, known = library
         let songs = await Task.detached { await Library.scan(root, known: known) }.value
-        library = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // The same files as before: then no list has to be drawn again
+        if songs.count != library.count || songs.contains(where: { known[$0.id] == nil }) { library = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
         scanning = false
     }
 

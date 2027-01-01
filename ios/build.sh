@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.9.14</string><key>CFBundleVersion</key><string>29</string>
+<key>CFBundleShortVersionString</key><string>1.9.15</string><key>CFBundleVersion</key><string>30</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>
@@ -85,7 +85,7 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Bleep swears</string><key>Key</key><string>bleep</string><key>DefaultValue</key><false/></dict>
 <dict><key>Type</key><string>PSMultiValueSpecifier</string><key>Title</key><string>Sound</string><key>Key</key><string>bleep sound</string><key>DefaultValue</key><string>scratch</string><key>Titles</key><array><string>Record scratch</string><string>Classic beep</string></array><key>Values</key><array><string>scratch</string><string>beep</string></array></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Extra careful</string><key>Key</key><string>bleep careful</string><key>DefaultValue</key><false/></dict>
-<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Lyrics</string><key>FooterText</key><string>Listens to the singer once per song, on this iPhone, so words light up and get bleeped at the right moment. Only while the app is open, and at night on the charger. Not in Low Power Mode or below 20% battery.</string></dict>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>Lyrics</string><key>FooterText</key><string>Listens to the singer once per song, on this iPhone, so words light up and get bleeped at the right moment. Only while the app is open, and at night on the charger. On the charger with the app open it goes through all your songs. Not in Low Power Mode or below 20% battery.</string></dict>
 <dict><key>Type</key><string>PSToggleSwitchSpecifier</string><key>Title</key><string>Fine-tune lyrics</string><key>Key</key><string>tune lyrics</string><key>DefaultValue</key><true/></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>Last song</string><key>Key</key><string>heard last</string><key>DefaultValue</key><string>None yet</string></dict>
 <dict><key>Type</key><string>PSTitleValueSpecifier</string><key>Title</key><string>At night</string><key>Key</key><string>night last</string><key>DefaultValue</key><string>Not yet</string></dict>

@@ -1,6 +1,12 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.14**
+**New in 1.9.15**
+- **Lyrics for all your songs are fine-tuned on the charger.** With the app open, it listens to every song that has lyrics, one after the other, after the covers are done. The bar says "Fine-tuning lyrics". A song you play comes first. If you leave, it goes on next time.
+- **Expanded covers have clean edges.** The model used to leave grey smudges at the very top and bottom.
+- **Opening the app is less work:** lists are only drawn again and files only written when something changed.
+- If the iPhone gets too warm, 3D covers stand still until it has cooled down. If a lock screen video can't be made in the first format, a second one is tried.
+
+**From 1.9.14**
 - **The screen stays on while you look at lyrics.** As soon as you leave them, it can turn off again as usual.
 - **3D covers move more,** in the player and on the lock screen. They also come slowly towards you: what's near grows more than what's far. All covers are made once more for this.
 

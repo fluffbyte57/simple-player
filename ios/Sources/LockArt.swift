@@ -19,7 +19,7 @@ enum LockArt {
     }()
 
     // Every look has files of its own
-    private static var style: String { (Deep.wide ? "-wide2" : "-soft") + (Deep.on ? "-deep3" : "") }
+    private static var style: String { (Deep.wide ? "-wide3" : "-soft") + (Deep.on ? "-deep3" : "") }
 
     // Songs of one album share a picture, and so they share the files. Which song has which is remembered; "-" has none.
     private static let list = folder.appendingPathComponent("names.json")
@@ -88,20 +88,29 @@ enum LockArt {
         if n == "-" { return nil }
         if FileManager.default.fileExists(atPath: file.path) { return file }
         guard await MainActor.run(body: { UIApplication.shared.applicationState == .active }), let cover = await Library.cover(song.url) else { return nil }
-        return await withCheckedContinuation { reply in work.async { reply.resume(returning: make(cover, file, first)) } }
+        return await withCheckedContinuation { reply in work.async {
+            #if targetEnvironment(simulator)
+            let kinds = [AVVideoCodecType.h264]                 // a Mac without a video chip takes ages for the other one
+            #else
+            let kinds = [AVVideoCodecType.hevc, .h264]
+            #endif
+            var made: URL?
+            for k in kinds where made == nil && !Steady.away { made = make(cover, file, first, k) }
+            reply.resume(returning: made)
+        } }
     }
 
     static let seconds = 8
     private static let light = CIContext()
 
-    private static func make(_ cover: UIImage, _ file: URL, _ first: URL) -> URL? {
+    private static func make(_ cover: UIImage, _ file: URL, _ first: URL, _ kind: AVVideoCodecType) -> URL? {
         if FileManager.default.fileExists(atPath: file.path) { return file }
         guard let layers = Layers(cover, width: 900, wide: Deep.wide, deep: Deep.on) else { return nil }
         let part = file.deletingPathExtension().appendingPathExtension("part.mp4")
         try? FileManager.default.removeItem(at: part)
         guard let writer = try? AVAssetWriter(outputURL: part, fileType: .mp4) else { return nil }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: layers.width, AVVideoHeightKey: layers.height,
-                                                                           AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 2_000_000]])
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: kind, AVVideoWidthKey: layers.width, AVVideoHeightKey: layers.height,
+                                                                           AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: kind == .hevc ? 2_000_000 : 3_000_000]])
         let pixels = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
                                                                                                                 kCVPixelBufferWidthKey as String: layers.width, kCVPixelBufferHeightKey as String: layers.height, kCVPixelBufferMetalCompatibilityKey as String: true])
         writer.add(input)
@@ -111,7 +120,7 @@ enum LockArt {
         let quick = layers.quick, rate = quick ? 24 : 15, count = seconds * rate
         for i in 0..<count {
             var waited = 0
-            while !input.isReadyForMoreMediaData { usleep(4000); waited += 1; if waited > 1500 || writer.status == .failed { writer.cancelWriting(); return nil } }
+            while !input.isReadyForMoreMediaData { usleep(4000); waited += 1; if waited > 2500 || writer.status == .failed || Steady.away { writer.cancelWriting(); return nil } }
             var ok = false
             autoreleasepool {
                 var buffer: CVPixelBuffer?

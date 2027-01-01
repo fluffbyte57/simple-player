@@ -151,7 +151,7 @@ enum Deep {
 
     // A model that fills holes in pictures invents what goes on above and below the cover. It sees the cover and an empty
     // strip, once for the top and once for the bottom. It's big, so it's only in memory while it works.
-    private static func tallFile(_ c: CGImage) -> URL { folder.appendingPathComponent(name(c) + "-tall1.jpg") }
+    private static func tallFile(_ c: CGImage) -> URL { folder.appendingPathComponent(name(c) + "-tall2.jpg") }
     static func known(_ cover: UIImage) -> Bool { flat(cover, 1024).map { FileManager.default.fileExists(atPath: tallFile($0).path) } ?? false }
     private static let drawing = NSLock()
     static func invent(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
@@ -163,16 +163,25 @@ enum Deep {
         guard let u = Bundle.main.url(forResource: "fill", withExtension: "mlmodelc"), let m = try? MLModel(contentsOf: u, configuration: k), let start = mirrored(c, n, all) else { return nil }
         func canvas(_ gray: Bool, _ w: Int, _ h: Int) -> CGContext? { CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: gray ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB(), bitmapInfo: gray ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue) }
         guard let out = canvas(false, n, all) else { return nil }
-        out.draw(start, in: CGRect(x: 0, y: 0, width: n, height: all))
-        let light = CIContext()
+        // At the very edge of a picture the model makes grey smudges. So it gets a soft rim there to work towards.
+        let light = CIContext(), whole = CGRect(x: 0, y: 0, width: n, height: all), rim = 26
+        guard let soft = light.createCGImage(CIImage(cgImage: start).clampedToExtent().applyingGaussianBlur(sigma: 34).cropped(to: whole), from: whole) else { return nil }
+        out.draw(start, in: whole); out.saveGState(); out.clip(to: [CGRect(x: 0, y: 0, width: n, height: rim), CGRect(x: 0, y: all - rim, width: n, height: rim)]); out.draw(soft, in: whole); out.restoreGState()
+        guard let begin = out.makeImage() else { return nil }
         for top in [true, false] {
             // What the model sees: a square with the cover and the strip. Rows are counted from the top here.
-            guard let part = start.cropping(to: CGRect(x: 0, y: top ? 0 : all - n, width: n, height: n)), let hole = canvas(true, n, n) else { return nil }
+            guard let part = begin.cropping(to: CGRect(x: 0, y: top ? 0 : all - n, width: n, height: n)), let hole = canvas(true, n, n) else { return nil }
             hole.setFillColor(gray: 0, alpha: 1); hole.fill(CGRect(x: 0, y: 0, width: n, height: n)); hole.setFillColor(gray: 1, alpha: 1)
-            hole.fill(CGRect(x: 0, y: top ? n - gap - 3 : 0, width: n, height: gap + 3))                    // three rows of the cover too, for the seam
+            hole.fill(CGRect(x: 0, y: top ? n - gap - 3 : rim, width: n, height: gap + 3 - rim))                    // three rows of the cover too, for the seam
             guard let mask = hole.makeImage(), let i = try? MLFeatureValue(cgImage: part, pixelsWide: n, pixelsHigh: n, pixelFormatType: kCVPixelFormatType_32BGRA, options: nil), let q = try? MLFeatureValue(cgImage: mask, pixelsWide: n, pixelsHigh: n, pixelFormatType: kCVPixelFormatType_OneComponent8, options: nil),
                   let answer = try? m.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": i, "mask": q])), let p = answer.featureValue(for: "output")?.imageBufferValue, let made = light.createCGImage(CIImage(cvPixelBuffer: p), from: CGRect(x: 0, y: 0, width: n, height: n)) else { return nil }
-            out.saveGState(); out.clip(to: CGRect(x: 0, y: top ? all - gap - 3 : 0, width: n, height: gap + 3)); out.draw(made, in: CGRect(x: 0, y: top ? all - n : 0, width: n, height: n)); out.restoreGState()
+            out.saveGState(); out.clip(to: CGRect(x: 0, y: top ? all - gap - 3 : rim, width: n, height: gap + 3 - rim)); out.draw(made, in: CGRect(x: 0, y: top ? all - n : 0, width: n, height: n)); out.restoreGState()
+        }
+        // And from the rim inwards the colours of the cover come in gently, so nothing foreign stays at the ends
+        if let m = canvas(true, 4, all) {
+            let H = CGFloat(all), a = CGFloat(rim) / H, b = CGFloat(gap) * 0.62 / H, g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: [1, 0.75, 0, 0, 0.75, 1].map { CGColor(gray: $0, alpha: 1) } as CFArray, locations: [0, a, b, 1 - b, 1 - a, 1])!
+            m.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: H), options: [])
+            if let k = m.makeImage() { out.saveGState(); out.clip(to: whole, mask: k); out.draw(soft, in: whole); out.restoreGState() }
         }
         guard let r = out.makeImage() else { return nil }
         try? UIImage(cgImage: r).jpegData(compressionQuality: 0.93)?.write(to: file, options: .atomic)
@@ -379,6 +388,7 @@ final class SpaceView: MTKView, MTKViewDelegate {
         let t = Tilt.shared.now, a = Float(sway)
         space.draw(scene, SIMD2(Float(sin(time * 0.8)) * 0.046 + t.x * 0.05, Float(sin(time * 0.55 + 1)) * 0.018 - t.y * 0.034) * a, push: Float(0.05 + 0.05 * sin(time * 0.45 - 1.5)) * a, pass, b)
         b.present(d); b.commit(); SpaceView.frames += 1
+        if SpaceView.frames % 90 == 0, ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { moving = false }
         if !moving, sway < 0.004 { isPaused = true }        // the music is paused: stand still and use no power
     }
 }

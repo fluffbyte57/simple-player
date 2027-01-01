@@ -82,7 +82,8 @@ extension Player {
         let now = Array(library.values)
         await Task.detached {
             let known = now.compactMap { s in Player.stamp(s.id).map { Known(path: String(s.id.dropFirst(root.count)), size: $0.0, changed: $0.1, song: s) } }
-            try? JSONEncoder().encode(known).write(to: Player.memory, options: .atomic)
+            let e = JSONEncoder(); e.outputFormatting = .sortedKeys
+            if let d = try? e.encode(known.sorted { $0.path < $1.path }), d != (try? Data(contentsOf: Player.memory)) { try? d.write(to: Player.memory, options: .atomic) }
         }.value
         await Explicit.shared.refresh(library)
         Timing.shared.look(Array(library.values))

@@ -75,10 +75,21 @@ final class Ears: ObservableObject {
         guard songs.first?.id != at || work == nil else { return }
         at = songs.first?.id ?? ""; work?.cancel(); busy = false
         guard Ears.wanted else { return }
+        if songs.contains(where: { !knows($0) }) { Indexing.shared.giveWay() }
+        jobs += 1
         work = Task(priority: .utility) { [weak self] in
+            defer { self?.jobs -= 1 }
             try? await Task.sleep(nanoseconds: 600_000_000)                      // the music comes first
             for s in songs { guard let self, !Task.isCancelled else { return }; await self.study(s, p) }
         }
+    }
+    private(set) var jobs = 0                               // songs around the one that's playing are being looked after
+    // Songs with lyrics that could be more exact
+    func missing(_ songs: [Song]) async -> [Song] {
+        let some = await Task.detached(priority: .utility) { songs.filter { s in s.duration <= 900 && !s.unreadable && (Lyrics.forSong(s.url)?.contains { !$0.words.isEmpty && !$0.exact } ?? false) } }.value
+        var out: [Song] = []
+        for (n, s) in some.enumerated() { if !knows(s) { out.append(s) }; if n % 8 == 7 { try? await Task.sleep(nanoseconds: 5_000_000) } }
+        return out
     }
     func knows(_ s: Song) -> Bool { heard(s).map { $0.part != true } ?? false }
 
@@ -112,7 +123,7 @@ final class Ears: ObservableObject {
             if Task.isCancelled { if Steady.away { Ears.put(voice, Ears.half(s.url, Ears.stamp(s, shift))) }; return nil }
             return h
         }
-        if Task.isCancelled { return false }
+        if Task.isCancelled { if jobs == 0 { busy = false }; return false }
         busy = false
         guard let h, shift == Timing.shared.found(s) else { return false }
         keep(h, s); try? FileManager.default.removeItem(at: Ears.half); if p.current == s { changed?() }
