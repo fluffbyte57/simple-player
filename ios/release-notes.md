@@ -1,6 +1,9 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.1**
+**New in 1.9.2**
+- **Up Next stays still now.** While music played, the player behind it kept redrawing the list right under your finger, so swiping a song away was jumpy. The list is a screen of its own now.
+
+**From 1.9.1**
 
 **Siri**
 - "Play my top song in Simple Player", "Shuffle my music in Simple Player", "Like this song in Simple Player". Songs, artists and playlists work by name.
@@ -17,9 +20,6 @@
 **Your own photo on a lyric card**
 - Pick **Photo**, take a picture in the app or choose one. It gets softer towards the words.
 - Two sliders: **Blur**, and **Album colors**, which leans the colors of your picture towards the cover. All the way left is off.
-
-**Known problem**
-- **Up Next** can still feel jumpy when you swipe a song away while music plays. It removes the right song, but the list is still redrawn many times a second. I'm working on it for the next beta. Pausing the music first may help.
 
 **Install it from your computer** (a free Apple ID is enough)
 1. Download `SimplePlayer.ipa` below.
