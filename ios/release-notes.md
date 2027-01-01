@@ -2,6 +2,8 @@
 
 **New in 1.9.16**
 - **Another experiment: living covers.** A model recognizes water, sky, trees, grass and flowers in a cover. Then water ripples, clouds drift and leaves move in the wind, in the player and on the lock screen. Everything else stays still, and covers without any of these look like before. It's off. Turn it on under **Settings > Simple Player > Living covers**, then open the app once. It makes the app about 30 MB bigger.
+- **3D covers look better:** drawn covers with plain colors stay calm instead of bending, thin things like towers and branches don't wobble, and edges are cleaner.
+- **Expanded covers** no longer show ghosts of the picture at the top and bottom.
 
 **From 1.9.15**
 - **Lyrics for all your songs are fine-tuned on the charger.** With the app open, it listens to every song that has lyrics, one after the other, after the covers are done. The bar says "Fine-tuning lyrics". A song you play comes first. If you leave, it goes on next time.

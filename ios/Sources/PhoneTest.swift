@@ -438,7 +438,8 @@ enum PhoneTest {
             guard let l, let scene = space.scene(l) else { check(false, "deep: no depth for \(s.title)"); continue }
             let again = Date(); _ = await Task.detached { Deep.make(cover) }.value; let t2 = Date().timeIntervalSince(again)
             let levels = Set(l.depth.map { $0 / 16 }).count
-            check(levels > 4, "deep: \(s.title) has \(levels) of 16 levels, \(String(format: "%.2f s, %.2f s the second time", t1.timeIntervalSince(t0), t2))")
+            let calm = Deep.flat(cover, 512).map { Deep.drawn(Deep.bytes($0, 512, 512)) } ?? 0
+            check(calm > 0.5 ? levels < 5 && s.title.contains("poster") : levels > 4 && !s.title.contains("poster"), "deep: \(s.title) has \(levels) of 16 levels, a drawing: \(Int(calm * 100))%, \(String(format: "%.2f s, %.2f s the second time", t1.timeIntervalSince(t0), t2))")
             save(grey(l.depth, l.width, l.height), "deep-\(i)-depth"); save(space.picture(scene, .zero, 700, 700), "deep-\(i)-a-middle")
             save(space.picture(scene, [-0.075, 0.02], push: 0.05, 700, 700), "deep-\(i)-b-left"); save(space.picture(scene, [0.075, -0.02], push: 0.05, 700, 700), "deep-\(i)-c-right")
             // Living covers: only what can move does, and the loop closes

@@ -133,6 +133,14 @@ enum Deep {
         return out
     }
 
+    // What's near isn't sky, even if it was taken for it. A wide margin, because the sky moves past it.
+    private static func skyOnly(_ life: [UInt8], _ depth: [UInt8]) -> [UInt8] {
+        var out = life, h = life.count / 4 / side; h = max(1, h)
+        let near = spread(depth.map { Float($0) / 255 }, side, h, 5, near: true)
+        for i in 0..<side * h where life[i * 4 + 1] > 0 { out[i * 4 + 1] = UInt8(Float(life[i * 4 + 1]) * max(0, min(1, 1 - (near[i] - 0.1) / 0.12))) }
+        return out
+    }
+
     // MARK: Taking the picture apart
 
     static func bytes(_ c: CGImage, _ w: Int, _ h: Int) -> [UInt8] {
@@ -152,8 +160,10 @@ enum Deep {
     }
 
     static func layers(_ color: CGImage, _ depth: [Float], width w: Int = side, height h: Int = side) -> Layers {
-        // Things in front get a slightly wider outline, so their edge isn't left behind
-        let near = spread(depth, w, h, 2, near: true), far = spread(near, w, h, 48, near: false), px = bytes(color, w, h)
+        let px = bytes(color, w, h), calm = drawn(px)
+        // Gaps in thin things like towers and branches are closed, so they move as one. Then everything in front gets a
+        // slightly wider outline, so its edge isn't left behind. In a drawing there's hardly any depth to find.
+        let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, near: false)
         // What's in front is cut out. Far pixels count most when the holes are filled.
         var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
         for i in 0..<w * h {
@@ -169,6 +179,14 @@ enum Deep {
             for j in 0..<4 { plate[i * 4 + j] = UInt8(max(0, min(255, v[j]))) }
         }
         return Layers(color: color, depth: near.map { UInt8($0 * 255) }, plate: plate, width: w, height: h)
+    }
+
+    // Is it a drawing, with a handful of plain colours? 0 is a photo. The model sees depth in those, too, but it isn't there.
+    static func drawn(_ px: [UInt8]) -> Float {
+        var count: [Int: Int] = [:]; let n = px.count / 4
+        for i in stride(from: 0, to: n, by: 3) { count[Int(px[i * 4] >> 2) << 12 | Int(px[i * 4 + 1] >> 2) << 6 | Int(px[i * 4 + 2] >> 2), default: 0] += 1 }
+        let most = Float(count.values.sorted(by: >).prefix(6).reduce(0, +)) / Float(max(1, (n + 2) / 3)), x = max(0, min(1, (most - 0.78) / 0.16))
+        return x * x * (3 - 2 * x) * 0.9
     }
 
     // Fills holes from around them: smaller and smaller pictures until there's no hole left, then back up
@@ -194,7 +212,7 @@ enum Deep {
 
     static func make(_ cover: UIImage) -> Layers? {
         guard let c = flat(cover, 1024), let d = depth(c) else { return nil }
-        var l = layers(c, d); if alive { l.life = life(c) }
+        var l = layers(c, d); if alive { l.life = life(c).map { skyOnly($0, l.depth) } }
         return l
     }
     // Square and not bigger than needed
@@ -210,7 +228,7 @@ enum Deep {
 
     // A model that fills holes in pictures invents what goes on above and below the cover. It sees the cover and an empty
     // strip, once for the top and once for the bottom. It's big, so it's only in memory while it works.
-    private static func tallFile(_ c: CGImage) -> URL { folder.appendingPathComponent(name(c) + "-tall2.jpg") }
+    private static func tallFile(_ c: CGImage) -> URL { folder.appendingPathComponent(name(c) + "-tall3.jpg") }
     static func known(_ cover: UIImage) -> Bool { flat(cover, 1024).map { FileManager.default.fileExists(atPath: tallFile($0).path) } ?? false }
     private static let drawing = NSLock()
     static func invent(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
@@ -224,7 +242,9 @@ enum Deep {
         guard let out = canvas(false, n, all) else { return nil }
         // At the very edge of a picture the model makes grey smudges. So it gets a soft rim there to work towards.
         let light = CIContext(), whole = CGRect(x: 0, y: 0, width: n, height: all), rim = 26
-        guard let soft = light.createCGImage(CIImage(cgImage: start).clampedToExtent().applyingGaussianBlur(sigma: 34).cropped(to: whole), from: whole) else { return nil }
+        // It's the last rows of the cover, drawn out and blurred: a mirror image would leave ghosts of what's in the picture.
+        guard let middle = start.cropping(to: CGRect(x: 0, y: gap + 4, width: n, height: n - 8)),
+              let soft = light.createCGImage(CIImage(cgImage: middle).transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(gap + 4))).clampedToExtent().applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: 60, kCIInputAngleKey: 0]).applyingGaussianBlur(sigma: 12).cropped(to: whole), from: whole) else { return nil }
         out.draw(start, in: whole); out.saveGState(); out.clip(to: [CGRect(x: 0, y: 0, width: n, height: rim), CGRect(x: 0, y: all - rim, width: n, height: rim)]); out.draw(soft, in: whole); out.restoreGState()
         guard let begin = out.makeImage() else { return nil }
         for top in [true, false] {
@@ -238,7 +258,7 @@ enum Deep {
         }
         // And from the rim inwards the colours of the cover come in gently, so nothing foreign stays at the ends
         if let m = canvas(true, 4, all) {
-            let H = CGFloat(all), a = CGFloat(rim) / H, b = CGFloat(gap) * 0.62 / H, g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: [1, 0.75, 0, 0, 0.75, 1].map { CGColor(gray: $0, alpha: 1) } as CFArray, locations: [0, a, b, 1 - b, 1 - a, 1])!
+            let H = CGFloat(all), a = CGFloat(rim) / H, b = CGFloat(gap) * 0.62 / H, g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: [1, 0.8, 0, 0, 0.8, 1].map { CGColor(gray: $0, alpha: 1) } as CFArray, locations: [0, a, b, 1 - b, 1 - a, 1])!
             m.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: H), options: [])
             if let k = m.makeImage() { out.saveGState(); out.clip(to: whole, mask: k); out.draw(soft, in: whole); out.restoreGState() }
         }
@@ -282,7 +302,7 @@ enum Deep {
             var a = vImage_Buffer(data: r.baseAddress!, height: UInt(side), width: UInt(side), rowBytes: side * 4), b = vImage_Buffer(data: o.baseAddress!, height: UInt(h), width: UInt(side), rowBytes: side * 4)
             vImageScale_PlanarF(&a, &b, nil, vImage_Flags(kvImageHighQualityResampling))
         } }
-        var l = layers(tall, big.map { max(0, min(1, $0)) }, width: side, height: h); if alive { l.life = life(tall, h) }
+        var l = layers(tall, big.map { max(0, min(1, $0)) }, width: side, height: h); if alive { l.life = life(tall, h).map { skyOnly($0, l.depth) } }
         return l
     }
 }
@@ -351,21 +371,25 @@ final class Space {
         constexpr sampler s(filter::linear, address::mirrored_repeat);
         float2 uv = (at - 0.5) / zoom + 0.5;
         shift += (uv - 0.5) * push;                             // closer: near things grow more than far ones
-        const int steps = 40;
-        float last = 1, lastGap = 0, level = 1, d = 0;
+        const int steps = 32;
+        float last = 1, level = 1, d = 0;
         for (int i = 0; i <= steps; i++) {
             level = 1 - float(i) / steps;
             d = depth.sample(s, uv - shift * (level - focus)).r;
             if (d >= level) break;
-            last = level; lastGap = level - d;
+            last = level;
         }
-        float over = max(0.0, d - level), t = lastGap + over > 1e-5 ? lastGap / (lastGap + over) : 1;
-        float2 q = uv - shift * (mix(last, level, t) - focus);
+        for (int i = 0; i < 6; i++) {
+            float half_ = (last + level) / 2, e = depth.sample(s, uv - shift * (half_ - focus)).r;
+            if (e >= half_) { level = half_; d = e; } else last = half_;
+        }
+        float over = max(0.0, d - level);                       // still far above it: that's the side of something, not its front
+        float2 q = uv - shift * (level - focus);
         float3 front = lives > 0 ? alive(q, level, time, color, life) : color.sample(s, q).rgb;
         float pd = plate.sample(s, uv).a;
         for (int i = 0; i < 3; i++) pd = plate.sample(s, uv - shift * (pd - focus)).a;
         float3 back = plate.sample(s, uv - shift * (pd - focus)).rgb;
-        return mix(front, back, smoothstep(0.07, 0.16, over));
+        return mix(front, back, smoothstep(0.05, 0.12, over));
     }
     fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> life [[texture(4)]]) {
         return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, color, depth, plate, life), 1);

@@ -19,7 +19,7 @@ enum LockArt {
     }()
 
     // Every look has files of its own
-    private static var style: String { (Deep.wide ? "-wide3" : "-soft") + (Deep.on ? "-deep3" : "") + (Deep.alive ? "-alive1" : "") }
+    private static var style: String { (Deep.wide ? "-wide4" : "-soft") + (Deep.on ? "-deep4" : "") + (Deep.alive ? "-alive2" : "") }
 
     // Songs of one album share a picture, and so they share the files. Which song has which is remembered; "-" has none.
     private static let list = folder.appendingPathComponent("names.json")
