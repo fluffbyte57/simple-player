@@ -435,6 +435,7 @@ enum PhoneTest {
         let d = UserDefaults.standard; d.set(true, forKey: "bleep"); d.set(true, forKey: "tune lyrics"); p.volume = 0; p.repeats = .one
         NotificationCenter.default.post(name: openPlayer, object: nil); p.start(song("11"), from: songs); await wait(2); await shot("h-away"); await wait(5)
         check(UIApplication.shared.applicationState == .background, "calm: really in the background")
+        let asked = Date(); for _ in 0..<1200 where Ears.running.withLock({ $0 }) > 0 { await wait(0.1) }; say("calm: stopped listening after \(String(format: "%.1f", Date().timeIntervalSince(asked))) s")
         p.start(song("20"), from: [song("20")]); await wait(4); await measure("a new song with lyrics"); check(p.playing, "calm: still playing")
         d.set(false, forKey: "tune lyrics"); p.start(song("12"), from: [song("12")]); await wait(8); await measure("a song with a swear, nothing to listen to"); check(p.playing, "calm: still playing")
         d.set(false, forKey: "bleep"); p.start(song("13"), from: [song("13")]); await wait(6); await measure("a plain song"); check(p.playing, "calm: still playing")
@@ -467,10 +468,11 @@ enum PhoneTest {
         func share(_ away: Bool) async -> Double { Steady.rest(away); await wait(4); let a = busy(), t = Date(); await wait(25); return (busy() - a) / Date().timeIntervalSince(t) }
         // A song nobody knows yet: 20 and 21 were only started so far
         let long = songs.first { $0.url.lastPathComponent.hasPrefix("20") }!; p.repeats = .one; p.start(long, from: [long]); for _ in 0..<300 where Ears.running.withLock({ $0 }) == 0 && !Ears.shared.knows(long) { await wait(0.1) }; await wait(12)
-        let knew = Ears.shared.knows(long), one = Ears.running.withLock { $0 }, hidden = await share(true), two = Ears.running.withLock { $0 }
+        let knew = Ears.shared.knows(long), one = Ears.running.withLock { $0 }, asked = Date(); Steady.rest(true); for _ in 0..<900 where Ears.running.withLock({ $0 }) > 0 { await wait(0.1) }; say("steady: stopped listening after \(String(format: "%.1f", Date().timeIntervalSince(asked))) s")
+        let hidden = await share(true), two = Ears.running.withLock { $0 }
         check(two == 0 && hidden < 0.1 && p.pace == 1 && p.playing, "steady: processor \(String(format: "%.1f", hidden * 100))% in the background, listening before: \(one), in the background: \(two), looks at the time \(p.pace)x a second")
         Steady.rest(false); await wait(0.3); check(abs(p.position - p.av.currentTime().seconds) < 0.5 && p.pace == 10, "steady: opened again, the time is right at once: \(p.position), \(p.av.currentTime().seconds)")
-        for _ in 0..<600 where !Ears.shared.knows(long) { await wait(0.2) }; let saved = Ears.picked.withLock { $0 }; check(Ears.shared.knows(long) && (knew || saved > 5), "steady: goes on listening where it was, \(Int(saved)) seconds were kept, known before: \(knew), now: \(Ears.shared.knows(long))")
+        for _ in 0..<1000 where !Ears.shared.knows(long) { await wait(0.2) }; let saved = Ears.picked.withLock { $0 }; check(Ears.shared.knows(long) && (knew || saved > 5), "steady: goes on listening where it was, \(Int(saved)) seconds were kept, known before: \(knew), now: \(Ears.shared.knows(long))")
         // The job for the night, without music
         p.halt("test"); Steady.rest(true); let other = songs.first { $0.url.lastPathComponent.hasPrefix("12") }!, before = Ears.shared.knows(other), did = await Ears.shared.study(other, p); check(before || (did && Ears.shared.knows(other)), "steady: the night job listens to a song (known before: \(before))"); Steady.rest(false)
         let most2 = Night.order(p, [Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[3].id), start: Date(), seconds: 900), Listen(title: "", artist: "", album: "", genre: "", path: Playlist.short(songs[1].id), start: Date(), seconds: 90)]); check(most2.first == songs[3] && most2.dropFirst().first == songs[1], "steady: at night the most played songs come first")

@@ -104,7 +104,10 @@ final class Ears: ObservableObject {
         }
         let h = await aside(.utility) { () -> Heard? in
             Ears.running.withLock { $0 += 1 }; defer { Ears.running.withLock { $0 -= 1 } }
-            guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model, keep: Ears.stamp(s, shift), { so, seconds in await early(Ears.sort(so, raw, Ears.stamp(s, shift), until: seconds)) }) else { return nil }
+            #if DEBUG
+            let t0 = Date(); defer { PhoneTest.say("ears: \(s.url.lastPathComponent) over after \(String(format: "%.1f", Date().timeIntervalSince(t0))) s, cancelled \(Task.isCancelled), in the background \(Steady.away)") }
+            #endif
+            guard let model = Karaoke.make(.model), !Task.isCancelled, let voice = await Ears.voice(s.url, s.duration, model, keep: Ears.stamp(s, shift), { so, seconds in await early(Ears.sort(so, raw, Ears.stamp(s, shift), until: seconds)) }) else { return nil }
             let h = await Ears.work(voice, raw, Ears.stamp(s, shift))
             if Task.isCancelled { if Steady.away { Ears.put(voice, Ears.half(s.url, Ears.stamp(s, shift))) }; return nil }
             return h
@@ -153,7 +156,10 @@ final class Ears: ObservableObject {
             guard let s = await Samples.read(url, from: Double(first) / Unmix.rate, length: Double(model.chunk + from - first) / Unmix.rate, rate: Unmix.rate, channels: 2) else { if i > 0 { break }; return nil }
             func side(_ c: Int) -> [Float] { (0..<model.chunk).map { let j = (from + $0 - first) * 2 + c; return from + $0 >= 0 && j < s.count ? s[j] : 0 } }
             let song = [side(0), side(1)]
-            guard let music = try? model.run(song) else { return nil }
+            guard let music = autoreleasepool(invoking: { try? model.run(song) }) else { return nil }
+            #if DEBUG
+            PhoneTest.say("ears: piece \(i) took \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+            #endif
             for j in model.edge..<model.edge + model.step { out.append((song[0][j] - music[0][j] + song[1][j] - music[1][j]) / 2) }
             i += 1
             // Taking breaks, so the screen stays smooth and the iPhone cool
