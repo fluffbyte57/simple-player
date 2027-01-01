@@ -71,7 +71,7 @@ jobs:
           brief() { perl -e 'alarm shift; exec @ARGV' "$@" > /dev/null 2>&1 || true; }       # nothing may hang here: the simulator sometimes does
           END=$((SECONDS + ${{ matrix.part == 'looks' && 780 || 900 }})); while [ $SECONDS -lt $END ]; do
             N=$(grep -a 'TEST SHOT' /tmp/test.txt | tail -1 | tr -d '\r' | awk '{print $3}') || true
-            if [ -n "$N" ] && [ "$N" != "$DONE" ]; then sleep 1; { [ "$N" != a-island ] && [ "$N" != h-away ]; } || { brief 20 xcrun simctl launch "$ID" com.apple.Preferences; sleep 4; }
+            if [ -n "$N" ] && [ "$N" != "$DONE" ]; then sleep 1; { [ "$N" != a-island ] && [ "$N" != h-away ]; } || { for k in 1 2 3; do brief 30 xcrun simctl launch "$ID" com.apple.Preferences; sleep 3; done; }
               brief 25 xcrun simctl io "$ID" screenshot "/tmp/$N.png"; touch "$DATA/Documents/shot-$N"; DONE="$N"; fi
             grep -qaE 'ALL PASSED|[0-9] FAILED' /tmp/test.txt && break; sleep 0.4
           done

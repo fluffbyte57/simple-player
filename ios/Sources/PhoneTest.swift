@@ -499,7 +499,7 @@ enum PhoneTest {
         }
         func song(_ n: String) -> Song { songs.first { $0.url.lastPathComponent.hasPrefix(n) }! }
         let d = UserDefaults.standard; d.set(true, forKey: "bleep"); d.set(true, forKey: "tune lyrics"); p.volume = 0; p.repeats = .one
-        NotificationCenter.default.post(name: openPlayer, object: nil); p.start(song("11"), from: songs); await wait(2); await shot("h-away"); await wait(5)
+        NotificationCenter.default.post(name: openPlayer, object: nil); p.start(song("11"), from: songs); await wait(2); await shot("h-away"); for _ in 0..<60 where UIApplication.shared.applicationState != .background { await wait(1) }; await wait(5)
         check(UIApplication.shared.applicationState == .background, "calm: really in the background")
         let asked = Date(); for _ in 0..<1200 where Ears.running.withLock({ $0 }) > 0 { await wait(0.1) }; say("calm: stopped listening after \(String(format: "%.1f", Date().timeIntervalSince(asked))) s")
         p.start(song("20"), from: [song("20")]); await wait(4); await measure("a new song with lyrics"); check(p.playing, "calm: still playing")
