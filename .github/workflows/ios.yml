@@ -84,4 +84,4 @@ jobs:
           P=$(pgrep -f 'SimplePlayer.app/SimplePlayer' | head -1); [ -z "$P" ] || sample "$P" 2 2>/dev/null | sed -n '/Call graph/,$p' | head -60 || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "test-pictures-${{ matrix.part }}-${{ matrix.mac }}", path: "/tmp/[0-9a-f]-*.png\n/tmp/cards/*", if-no-files-found: ignore }
+        with: { name: "test-pictures-${{ matrix.part }}-${{ matrix.mac }}", path: "/tmp/[0-9a-z]-*.png\n/tmp/cards/*", if-no-files-found: ignore }
