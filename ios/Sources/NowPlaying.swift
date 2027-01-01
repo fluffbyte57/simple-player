@@ -16,6 +16,9 @@ struct NowPlaying: View {
     @State private var card: LyricSheet.Start?
     @State private var artist: Artist?
     @State private var place: Song?
+    @State private var dropping: DropStart?
+    private struct DropStart: Identifiable { let id = UUID(), song: Song, lyrics: [LyricLine]?, at: Double }
+    @ObservedObject private var drop = Drop.shared
 
     // Only what this song has; the choice itself is remembered for songs that have it
     private var pages: [Page] { Page.allCases.filter { $0 == .cover || ($0 == .lyrics && player.lyrics != nil) || ($0 == .room && player.canRoom) } }
@@ -70,13 +73,14 @@ struct NowPlaying: View {
         .background(CoverGlow())
         .sheet(item: $artist) { a in NavigationStack { ArtistPage(name: a.name).navigationDestination(for: Smart.self) { SongList(list: nil, smart: $0) }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { artist = nil } } } } }
         .sheet(item: $card) { LyricSheet($0) }
+        .sheet(item: $dropping) { DropSheet($0.song, $0.lyrics, $0.at) }
         .sheet(item: $place) { s in NavigationStack { PlacesPage(song: s).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { place = nil } } } }.preferredColorScheme(.dark) }
         .sheet(isPresented: $queue) { UpNext(player: player) { queue = false }.ignoresSafeArea().presentationDetents([.medium, .large]) }
         // Messages show up here while the player is open; from the page below they would close it
         .alert("Simple Player", isPresented: Binding(get: { player.notice != nil }, set: { if !$0 { player.notice = nil } })) { Button("OK") {} } message: { Text(player.notice ?? "") }
         .fullScreenCover(isPresented: $fancy) { PhoneFancy(keepRoom: now == .room) }
         #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else if p == "card" { share(2) } else if p == "artist" { showArtist() } else if p == "no artist" { artist = nil } else if p == "no card" { card = nil } else { page = Page(rawValue: p) ?? .cover } } }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let p = n.object as? String { if p == "fancy" { fancy = true } else if p == "queue" { queue.toggle() } else if p == "card" { share(2) } else if p == "artist" { showArtist() } else if p == "no artist" { artist = nil } else if p == "no card" { card = nil } else if p == "drop", let s = player.current { dropping = DropStart(song: s, lyrics: player.lyrics, at: 7) } else if p == "no drop" { dropping = nil } else { page = Page(rawValue: p) ?? .cover } } }
         #endif
     }
 
@@ -107,6 +111,7 @@ struct NowPlaying: View {
                 if player.canRoom { pill("Fancy Atmos", "sparkles", .accent) { fancy = true } }
                 Spacer()
                 Menu {
+                    if Drop.tonight, let s = player.current { Button { dropping = DropStart(song: s, lyrics: player.lyrics, at: player.position) } label: { Label(drop.plan == nil ? "Drop at midnight" : "Drop at midnight: set", systemImage: "sparkles") } }
                     if player.lyrics != nil { Button { share(max(0, player.lyricIndex)) } label: { Label("Lyric card", systemImage: "quote.bubble") } }
                     if let s = player.current, player.lyrics?.first?.time != nil { TimingMenu(song: s) }
                     Menu {

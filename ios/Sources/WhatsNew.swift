@@ -5,6 +5,8 @@ struct WhatsNew: View {
     struct Entry: Identifiable { let version: String, icon: String, color: Int, title: String, text: String; var id: String { title } }
     // Newest first. Only things you'd notice.
     static let all: [Entry] = [
+        .init(version: "1.9.7", icon: "sparkles", color: 0xE5484D, title: "Drop at midnight", text: "On December 31, pick a moment in a song under ... and it hits exactly when the new year begins."),
+        .init(version: "1.9.7", icon: "shippingbox.fill", color: 0xB98A5E, title: "Time capsule", text: "A song and a note for yourself, in Replay. The cat guards it for a year."),
         .init(version: "1.9.5", icon: "music.mic", color: 0xEDB24C, title: "Lyrics follow the singer", text: "The app listens to each song once, so words light up and get bleeped when they're really sung."),
         .init(version: "1.9.4", icon: "speaker.slash.fill", color: 0xD6409F, title: "Hidden swears get the beep", text: "Lyrics that already say **** are bleeped now, too."),
         .init(version: "1.9.3", icon: "metronome.fill", color: 0x7C66DC, title: "Dolby Atmos lyrics on time", text: "Longer intro? The lyrics wait for it now. You can also move them yourself under ... > Lyric timing."),
@@ -57,6 +59,7 @@ struct WhatsNew: View {
 final class NewYear: ObservableObject {
     static let shared = NewYear()
     @Published private(set) var year: Int?           // the party is on
+    @Published private(set) var left: Int?           // the last seconds of the year
     private var waiting: Task<Void, Never>?
 
     nonisolated static var today: Bool { let d = Calendar.current.dateComponents([.month, .day], from: Date()); return d.month == 1 && d.day == 1 }
@@ -70,13 +73,25 @@ final class NewYear: ObservableObject {
     func check() {
         let d = UserDefaults.standard, (now, next) = NewYear.due(Date(), done: d.integer(forKey: "celebrated"))
         if let now { d.set(now, forKey: "celebrated"); party(now) }
-        waiting?.cancel()
-        let left = next.timeIntervalSinceNow
-        guard left < 2 * 86400 else { return }
+        watch(next, (Calendar.current.dateComponents([.year], from: next).year ?? 2027))
+    }
+
+    // Counts down the last minute and then lets it rain. In the self test midnight can be any time.
+    func watch(_ next: Date, _ y: Int, real: Bool = true) {
+        waiting?.cancel(); left = nil
+        guard next.timeIntervalSinceNow < 2 * 86400 else { return }
         waiting = Task { [weak self] in
             // In short steps, because a clock that sleeps with the iPhone would be late
-            while next.timeIntervalSinceNow > 0 { try? await Task.sleep(nanoseconds: UInt64(min(20, max(0.02, next.timeIntervalSinceNow)) * 1e9)); if Task.isCancelled { return } }
-            if UIApplication.shared.applicationState == .active { self?.check() }
+            while true {
+                let s = next.timeIntervalSinceNow
+                if s <= 0 { break }
+                let n = Int(s.rounded(.up)), here = UIApplication.shared.applicationState == .active
+                if let self, self.left != (n <= 60 && here ? n : nil) { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { self.left = n <= 60 && here ? n : nil }; if n <= 10, here { UIImpactFeedbackGenerator(style: n <= 3 ? .heavy : .medium).impactOccurred() } }
+                try? await Task.sleep(nanoseconds: UInt64(min(20, max(0.01, s > 62 ? s - 61 : s - Double(n - 1) + 0.002)) * 1e9))
+                if Task.isCancelled { return }
+            }
+            self?.left = nil
+            if UIApplication.shared.applicationState == .active { if real { UserDefaults.standard.set(y, forKey: "celebrated") }; self?.party(y) }
         }
     }
     private var ending: Task<Void, Never>?
@@ -85,13 +100,18 @@ final class NewYear: ObservableObject {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         ending?.cancel(); ending = Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); if !Task.isCancelled { stop() } }
     }
+    #if DEBUG
+    func pretend(_ n: Int?) { left = n }
+    #endif
     func stop() { withAnimation(.easeIn(duration: 0.6)) { year = nil } }
 }
 
 // Lies on top of whatever is open. Tap to put it away.
 struct Confetti: View {
     @ObservedObject private var party = NewYear.shared
-    var body: some View { if let y = party.year { Falling(year: y).transition(.opacity).onTapGesture { party.stop() } } }
+    var body: some View {
+        if let y = party.year { Falling(year: y).transition(.opacity).onTapGesture { party.stop() } } else if let n = party.left { Countdown(left: n) }
+    }
 
     private struct Falling: View {
         let year: Int

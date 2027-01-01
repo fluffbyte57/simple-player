@@ -7,9 +7,11 @@ struct ReplayHome: View {
         var unit: Calendar.Component { self == .week ? .weekOfYear : self == .month ? .month : .year } }
     @EnvironmentObject var player: Player
     @ObservedObject private var history = History.shared
+    @ObservedObject private var capsule = TimeCapsule.shared
     @State private var span = Span.week
     @State private var story: Story?
     @State private var made: [Listen]?               // for the self test
+    @State private var boxed = false
     @State private var tick = Date()
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
     private var year: Int { Calendar.current.component(.year, from: tick) }
@@ -36,6 +38,13 @@ struct ReplayHome: View {
                         Spacer(); Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
+                NavigationLink { CapsulePage() } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "shippingbox.fill").font(.system(size: 22, weight: .semibold)).foregroundColor(.white).frame(width: 52, height: 52).background(LinearGradient(colors: [Color(0xCFA174), Color(0x9A6B42)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 2) { Text("Time capsule").font(.headline); Text(capsule.ready != nil ? "It's time. Open it!" : capsule.closed.map { "Opens \($0.opens.formatted(date: .long, time: .omitted))" } ?? "A song and a note for next year").font(.subheadline).foregroundColor(capsule.ready != nil ? .accent : .secondary) }.lineLimit(1)
+                        Spacer(); Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
                 Text("Your listening history stays on this iPhone. To back it up, copy \"Listening history.jsonl\" from the Simple Player folder in Files.").font(.footnote).foregroundColor(.secondary)
             }.padding(20)
         }
@@ -44,7 +53,8 @@ struct ReplayHome: View {
         .fullScreenCover(item: $story) { ReplayStory(story: $0) }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.story)) { n in story = n.object as? Story }
-        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.page)) { n in made = n.object as? [Listen] }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.page)) { n in made = n.object as? [Listen]; boxed = n.object as? String == "capsule" }
+        .navigationDestination(isPresented: $boxed) { CapsulePage() }
         .navigationDestination(isPresented: Binding(get: { made != nil }, set: { if !$0 { made = nil } })) { PlacesPage(listens: made ?? []) }
         #endif
     }

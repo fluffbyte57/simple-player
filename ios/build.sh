@@ -18,7 +18,7 @@ cat > "$1" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$2</string><key>CFBundleExecutable</key><string>$2</string>
-<key>CFBundleShortVersionString</key><string>1.9.6</string><key>CFBundleVersion</key><string>21</string>
+<key>CFBundleShortVersionString</key><string>1.9.7</string><key>CFBundleVersion</key><string>22</string>
 <key>MinimumOSVersion</key><string>16.0</string><key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
 $3
 </dict></plist>

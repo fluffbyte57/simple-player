@@ -261,6 +261,28 @@ final class Player: ObservableObject {
         load(queue[i].song)
     }
 
+    // Starts a song so that it's at the right place at the right moment, to the hundredth of a second.
+    // `plan` says when to start and where in the song, seen from any point in time. Returns how far off it was.
+    func startSharp(_ song: Song, then: [Song], _ plan: @escaping (Date) -> (when: Date, at: Double)) async -> Double {
+        source = [song] + then.filter { $0 != song }
+        current = song; movedOnItsOwn = false; buildQueue()
+        let first = plan(Date()).at
+        load(song, at: first > 0 ? first + 1.5 : nil, play: false)
+        drowsy = 1
+        for _ in 0..<150 where av.currentItem?.status != .readyToPlay || resumeAt != nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        guard current == song, av.currentItem?.status == .readyToPlay else { av.play(); return 9 }
+        av.automaticallyWaitsToMinimizeStalling = false
+        defer { av.automaticallyWaitsToMinimizeStalling = true }
+        let now = Date(), soon = now.addingTimeInterval(0.4), (when, at) = plan(soon), go = max(when, soon)
+        if at > 0 || first > 0 { _ = await av.seek(to: CMTime(seconds: at, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero) }
+        let host = CMTimeAdd(CMClockGetTime(CMClockGetHostTimeClock()), CMTime(seconds: go.timeIntervalSinceNow, preferredTimescale: 1_000_000))
+        av.setRate(1, time: CMTime(seconds: at, preferredTimescale: 48000), atHostTime: host)
+        try? await Task.sleep(nanoseconds: UInt64(max(0, go.timeIntervalSinceNow + 0.8) * 1e9))
+        guard current == song, av.rate > 0 else { return 9 }
+        return av.currentTime().seconds - (at + Date().timeIntervalSince(go))
+    }
+
     func previous() { if av.currentTime().seconds > 3 { seek(0) } else { step(-1) } }
 
     func toggle() {

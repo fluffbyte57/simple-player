@@ -56,6 +56,7 @@ enum PhoneTest {
             check(songs.count >= 9, "found \(songs.count) songs")
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("queue") { p.volume = 0; p.start(songs[0], from: songs); await party(p, check); await upNext(p, Array(songs.prefix(5)), check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("midnight") { await midnight(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("ears") { await ears(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             await pieces(p, songs, check)
@@ -347,6 +348,38 @@ enum PhoneTest {
         NewYear.shared.party(2027, seconds: 90); await wait(3); check(parties == 1, "new year: confetti on the song list"); await shot("d-party"); NewYear.shared.stop(); await wait(1.2); check(parties == 0, "new year: tidied up")
         NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5); NewYear.shared.party(2027, seconds: 90); await wait(3); check(parties == 1, "new year: confetti on the player"); await shot("d-party-player"); NewYear.shared.stop(); await wait(0.8); check(NewYear.shared.year == nil, "new year: and then it's over")
         NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
+    }
+
+    // Midnight in a minute: the countdown, the drop, the confetti. And the time capsule.
+    static func midnight(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        let paper = songs.first { $0.url.lastPathComponent.hasPrefix("11") }!, other = songs.first { $0.url.lastPathComponent.hasPrefix("13") }!, post = NotificationCenter.default
+        let base = Date(timeIntervalSince1970: 1_000_000), a = Drop.start(62, base, now: base.addingTimeInterval(-600)), b = Drop.start(62, base, now: base.addingTimeInterval(-20))
+        check(a.when == base.addingTimeInterval(-62) && a.at == 0 && abs(b.at - 42) < 0.001, "drop: starts early enough, or further in when it's late")
+        p.volume = 0; p.start(other, from: songs); await wait(1); post.post(name: openPlayer, object: nil); await wait(1.5)
+        p.start(paper, from: songs); await wait(1); post.post(name: show, object: "drop"); await wait(1.5); await shot("g-drop"); post.post(name: show, object: "no drop"); await wait(1); p.start(other, from: songs)
+        // With time to spare, from the beginning of the song
+        let night = Date().addingTimeInterval(17); Drop.shared.set(paper, 7, p, midnight: night); NewYear.shared.watch(night, 2027, real: false)
+        while night.timeIntervalSinceNow > 12 { await wait(0.1) }; check(NewYear.shared.left != nil && (NewYear.shared.left ?? 0) > 10 && p.current == other, "countdown: \(NewYear.shared.left ?? -1)")
+        while night.timeIntervalSinceNow > 0.3 { await wait(0.01) }; let counted = NewYear.shared.left; while night.timeIntervalSinceNow > 0 { await wait(0.002) }
+        let heard = p.av.currentTime().seconds, late = Date().timeIntervalSince(night); await wait(0.5)
+        check(p.current == paper && p.playing && abs(heard - late - 7) < 0.08 && counted == 1, "drop: at midnight the song is at \(String(format: "%.3f", heard - late)) s, wanted 7, started \(String(format: "%.0f", Drop.shared.missed * 1000)) ms off")
+        check(NewYear.shared.year == 2027 && Drop.shared.plan == nil, "countdown ends with confetti"); NewYear.shared.stop(); await wait(1)
+        // Set too late to play it all
+        p.start(other, from: songs); await wait(1); let night2 = Date().addingTimeInterval(9); Drop.shared.set(paper, 28, p, midnight: night2); while night2.timeIntervalSinceNow > 0 { await wait(0.002) }
+        let heard2 = p.av.currentTime().seconds - Date().timeIntervalSince(night2); check(p.current == paper && abs(heard2 - 28) < 0.08, "drop: set at the last moment it's at \(String(format: "%.3f", heard2)) s, wanted 28")
+        NewYear.shared.watch(Date().addingTimeInterval(1000), 2027, real: false)
+        for n in [42, 7] { NewYear.shared.pretend(n); await wait(1); await shot("g-count-\(n)") }; NewYear.shared.pretend(nil)
+        post.post(name: closePlayer, object: nil); await wait(1.2)
+
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
+        func day(_ y: Int, _ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12))! }
+        let opens = TimeCapsule.opening(day(2026, 12, 31), cal); check(cal.dateComponents([.year, .month, .day], from: opens) == DateComponents(year: 2027, month: 12, day: 31) && cal.component(.year, from: TimeCapsule.opening(day(2027, 1, 1), cal)) == 2027 && cal.component(.year, from: TimeCapsule.opening(day(2027, 11, 30), cal)) == 2027, "capsule: opens on the last day of 2027")
+        let f = Playlist.music.appendingPathComponent("capsule-test.json"); try? FileManager.default.removeItem(at: f); let c = TimeCapsule(f)
+        c.seal(paper, " Remember the boats.\nAnd the cat. "); let again = TimeCapsule(f), raw = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
+        check(again.closed?.title == paper.title && again.ready == nil && again.closed.map(again.note) == "Remember the boats.\nAnd the cat." && !raw.contains("boats"), "capsule: sealed, kept, and not readable in the file")
+        let past = TimeCapsule(f); if let x = past.closed { past.throwAway(x) }; past.seal(paper, "hello", now: Date().addingTimeInterval(-800 * 86400)); check(past.closed == nil && past.ready != nil, "capsule: ready when its day has come"); if let x = past.ready { past.open(x) }; check(past.ready == nil && TimeCapsule(f).old.count == 1, "capsule: opened once"); try? FileManager.default.removeItem(at: f)
+        post.post(name: tab, object: 2); await wait(1); post.post(name: page, object: "capsule"); await wait(1.5); await shot("g-capsule-new")
+        let item = TimeCapsule.shared.seal(paper, "Dear me, I hope the cat is still here."); await wait(1); await shot("g-capsule-closed"); post.post(name: show, object: item); await wait(1.5); await shot("g-capsule-open"); post.post(name: show, object: "no capsule"); TimeCapsule.shared.throwAway(item); post.post(name: page, object: nil); await wait(1)
     }
 
     // Siri, places and photo cards

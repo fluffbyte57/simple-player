@@ -24,6 +24,7 @@ struct RootView: View {
     @State private var open = false
     @State private var tabNumber = 0
     @State private var news: News?
+    @State private var opened: TimeCapsule.Item?
     private struct News: Identifiable { let id = UUID(), entries: [WhatsNew.Entry], first: Bool }
     @Environment(\.scenePhase) private var phase
 
@@ -36,18 +37,18 @@ struct RootView: View {
         }
         .overlay { if !open { Confetti() } }
         .fullScreenCover(isPresented: $open) { NowPlaying() }
+        .sheet(item: $opened) { CapsuleCard(item: $0) }
         .sheet(item: $news) { WhatsNew(entries: $0.entries, first: $0.first).overlay { Confetti() } }
         .task {
             // Not over a party, and not in the self test
             guard !CommandLine.arguments.contains("--selftest") else { return }
             let old = UserDefaults.standard.string(forKey: "seen version"), new = old == nil && History.shared.listens.isEmpty, list = WhatsNew.since(old)
             WhatsNew.seen()
-            guard !list.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
             while NewYear.shared.year != nil { try? await Task.sleep(nanoseconds: 500_000_000) }
-            news = News(entries: list, first: new)
+            if !list.isEmpty { news = News(entries: list, first: new) } else if let c = TimeCapsule.shared.ready { TimeCapsule.shared.open(c); opened = c }
         }
-        .task { if !CommandLine.arguments.contains("--selftest") { NewYear.shared.check() } }
+        .task { if !CommandLine.arguments.contains("--selftest") { NewYear.shared.check(); for _ in 0..<300 where player.library.isEmpty { try? await Task.sleep(nanoseconds: 200_000_000) }; Drop.shared.arm(player) } }
         .onChange(of: phase) { p in if p == .active, !CommandLine.arguments.contains("--selftest") { NewYear.shared.check() } }
         .onChange(of: player.current) { _ in
             LockArt.prepare(player)                          // only possible while the app is open, so the next few are made ahead
@@ -56,7 +57,7 @@ struct RootView: View {
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.openPlayer)) { _ in open = true }
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.closePlayer)) { _ in open = false }
-        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if n.object as? String == "news" { news = News(entries: WhatsNew.since(nil), first: false) } else if n.object as? String == "no news" { news = nil } }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if n.object as? String == "news" { news = News(entries: WhatsNew.since(nil), first: false) } else if n.object as? String == "no news" { news = nil } else if let c = n.object as? TimeCapsule.Item { opened = c } else if n.object as? String == "no capsule" { opened = nil } }
         .onReceive(NotificationCenter.default.publisher(for: PhoneTest.tab)) { n in tabNumber = n.object as? Int ?? 0 }
         #endif
     }
