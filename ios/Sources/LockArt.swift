@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import MediaPlayer
+import Metal
 import UIKit
 
 // Artwork that fills the lock screen: the cover melts into a soft, slowly moving background made of its own colours.
@@ -8,30 +9,50 @@ import UIKit
 enum LockArt {
     private static let lock = NSLock()
     private static var made: [String: Any] = [:]            // the system wants the same object back for the same song
-    private static let work = DispatchQueue(label: "lock art", qos: .utility)
+    private static var missed: [String: Int] = [:]          // iOS asked for the video before it was there; then it needs a new name to ask again
+    private static let work = DispatchQueue(label: "lock art", qos: .userInitiated)
     private static let folder: URL = {
-        let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("lockart-2")
+        let all = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0], f = all.appendingPathComponent("lockart-3")
+        try? FileManager.default.removeItem(at: all.appendingPathComponent("lockart-2"))       // from older versions
         try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
         return f
     }()
 
     // Every look has files of its own
-    private static var style: String { (Deep.wide ? "-wide2" : "") + (Deep.on ? "-deep1" : "") }
+    private static var style: String { (Deep.wide ? "-wide2" : "-soft") + (Deep.on ? "-deep2" : "") }
+
+    // Songs of one album share a picture, and so they share the files. Which song has which is remembered; "-" has none.
+    private static let list = folder.appendingPathComponent("names.json")
+    private static var names: [String: String] = (try? Data(contentsOf: list)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    private static func known(_ k: String) -> String? { lock.lock(); defer { lock.unlock() }; return names[k] }
+    private static func learn(_ k: String, _ n: String) { lock.lock(); names[k] = n; let d = try? JSONEncoder().encode(names); lock.unlock(); try? d?.write(to: list, options: .atomic) }
+    private static func name(_ s: Song) async -> String {
+        let k = Covers.key(s); if let n = known(k) { return n }
+        let n = await Library.cover(s.url).flatMap { Deep.flat($0, 1024) }.map(Deep.name) ?? "-"
+        learn(k, n); return n
+    }
+    private static func file(_ name: String, _ end: String) -> URL { folder.appendingPathComponent(name + style + end) }
+    static func ready(_ s: Song) -> Bool { known(Covers.key(s)).map { $0 == "-" || FileManager.default.fileExists(atPath: file($0, ".mp4").path) } ?? false }
+    // Files of looks that aren't used any more
+    static func tidy() { let now = style; for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension != "json" && !f.lastPathComponent.contains(".part.") && !f.deletingPathExtension().lastPathComponent.hasSuffix(now) { try? FileManager.default.removeItem(at: f) } }
 
     static func info(for song: Song) -> [String: Any] {
         guard #available(iOS 26.0, *), MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork) else { return [:] }
         let key = Covers.key(song) + style
         lock.lock(); defer { lock.unlock() }
         if let art = made[key] { return [MPNowPlayingInfoProperty3x4AnimatedArtwork: art] }
-        let art = MPMediaItemAnimatedArtwork(artworkID: "simple-player-2-" + key, previewImageRequestHandler: { (size: CGSize, done: @escaping (UIImage?) -> Void) in
-            Task.detached { done(await still(song, size)) }
+        let art = MPMediaItemAnimatedArtwork(artworkID: "simple-player-3-\(key)-\(abs(missed[key] ?? 0))", previewImageRequestHandler: { (size: CGSize, done: @escaping (UIImage?) -> Void) in
+            Task.detached(priority: .userInitiated) { done(await still(song)) }
         }, videoAssetFileURLRequestHandler: { (_: CGSize, done: @escaping (URL?) -> Void) in
-            Task.detached { done(await video(song)) }
+            Task.detached(priority: .userInitiated) { let u = await video(song); if u == nil { miss(key) }; done(u) }
         })
         if made.count > 60 { made.removeAll() }
         made[key] = art
         return [MPNowPlayingInfoProperty3x4AnimatedArtwork: art]
     }
+    private static func miss(_ k: String) { lock.lock(); missed[k] = -(abs(missed[k] ?? 0) + 1); lock.unlock() }         // below zero: still waiting
+    // True when iOS was told "not yet" before. It gets a new name then, so it asks again.
+    private static func caughtUp(_ s: Song) -> Bool { let k = Covers.key(s) + style; lock.lock(); defer { lock.unlock() }; guard let m = missed[k], m < 0 else { return false }; missed[k] = -m; made[k] = nil; return true }
 
     // Made ahead of time while the app is open, because iOS doesn't let apps make videos in the background.
     // They wait while a 3D room is on screen, so the visualizer gets all the power.
@@ -39,22 +60,19 @@ enum LockArt {
     @MainActor static func prepare(_ player: Player) {
         waiting?.cancel()
         guard let c = player.current, !player.roomShown, UIApplication.shared.applicationState == .active else { return }
-        let songs = [c] + player.upNext.prefix(2).map(\.song)
-        waiting = Task.detached(priority: .utility) {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)      // let the new song settle in first
-            for s in songs where !Task.isCancelled { _ = await video(s) }
+        let songs = [c] + player.upNext.prefix(4).map(\.song)
+        waiting = Task.detached(priority: .userInitiated) {
+            try? await Task.sleep(nanoseconds: 250_000_000)        // let the new song settle in first
+            for s in songs where !Task.isCancelled { if await video(s) != nil, caughtUp(s) { await MainActor.run { if player.current == s { player.tellMac() } } } }
         }
     }
 
-    // Also asked for with the screen locked, so it's made once and then kept
-    static func still(_ song: Song, _ size: CGSize) async -> UIImage? {
-        let file = folder.appendingPathComponent("\(Covers.key(song))\(style)-\(min(1290, max(600, Int(size.width)))).jpg")
-        if let i = UIImage(contentsOfFile: file.path) { return i }
-        guard let i = await draw(song, size) else { return nil }
-        // With the screen locked nothing new is invented, so that picture isn't kept
-        if Deep.wide, let c = await Library.cover(song.url), !Deep.known(c) { return i }
-        try? i.jpegData(compressionQuality: 0.9)?.write(to: file, options: .atomic)
-        return i
+    // The first picture of the video. It's kept when the video is made; with the screen locked it may have to be drawn without one.
+    static func still(_ song: Song) async -> UIImage? {
+        let n = await name(song)
+        if n == "-" { return nil }
+        if let i = UIImage(contentsOfFile: file(n, ".jpg").path) { return i }
+        return await draw(song, CGSize(width: 900, height: 1200))
     }
     private static func draw(_ song: Song, _ size: CGSize) async -> UIImage? {
         guard let cover = await Library.cover(song.url), let layers = Layers(cover, width: min(1290, max(600, Int(size.width))), wide: Deep.wide, deep: Deep.on, still: true) else { return nil }
@@ -66,28 +84,31 @@ enum LockArt {
     }
 
     static func video(_ song: Song) async -> URL? {
-        let file = folder.appendingPathComponent(Covers.key(song) + style + ".mp4")
+        let n = await name(song), file = file(n, ".mp4"), first = Self.file(n, ".jpg")
+        if n == "-" { return nil }
         if FileManager.default.fileExists(atPath: file.path) { return file }
         guard await MainActor.run(body: { UIApplication.shared.applicationState == .active }), let cover = await Library.cover(song.url) else { return nil }
-        return await withCheckedContinuation { reply in work.async { reply.resume(returning: make(cover, file)) } }
+        return await withCheckedContinuation { reply in work.async { reply.resume(returning: make(cover, file, first)) } }
     }
 
-    static let seconds = 8, rate = 15           // the movement is so slow that more frames wouldn't show
+    static let seconds = 8
+    private static let light = CIContext()
 
-    private static func make(_ cover: UIImage, _ file: URL) -> URL? {
+    private static func make(_ cover: UIImage, _ file: URL, _ first: URL) -> URL? {
         if FileManager.default.fileExists(atPath: file.path) { return file }
         guard let layers = Layers(cover, width: 900, wide: Deep.wide, deep: Deep.on) else { return nil }
         let part = file.deletingPathExtension().appendingPathExtension("part.mp4")
         try? FileManager.default.removeItem(at: part)
         guard let writer = try? AVAssetWriter(outputURL: part, fileType: .mp4) else { return nil }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: layers.width, AVVideoHeightKey: layers.height,
-                                                                           AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 3_000_000]])
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: layers.width, AVVideoHeightKey: layers.height,
+                                                                           AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 2_000_000]])
         let pixels = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                                                                                                                kCVPixelBufferWidthKey as String: layers.width, kCVPixelBufferHeightKey as String: layers.height])
+                                                                                                                kCVPixelBufferWidthKey as String: layers.width, kCVPixelBufferHeightKey as String: layers.height, kCVPixelBufferMetalCompatibilityKey as String: true])
         writer.add(input)
         guard writer.startWriting() else { return nil }
         writer.startSession(atSourceTime: .zero)
-        let count = seconds * rate
+        // Slow colours need few pictures, things that move in space a few more
+        let quick = layers.quick, rate = quick ? 24 : 15, count = seconds * rate
         for i in 0..<count {
             var waited = 0
             while !input.isReadyForMoreMediaData { usleep(4000); waited += 1; if waited > 1500 || writer.status == .failed { writer.cancelWriting(); return nil } }
@@ -95,10 +116,12 @@ enum LockArt {
             autoreleasepool {
                 var buffer: CVPixelBuffer?
                 guard let pool = pixels.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let buffer else { return }
+                if quick { guard layers.draw(into: buffer, Double(i) / Double(count)) else { return } }
                 CVPixelBufferLockBaseAddress(buffer, [])
-                if let c = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: layers.width, height: layers.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                if !quick, let c = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: layers.width, height: layers.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) { layers.draw(c, Double(i) / Double(count)) }
                 CVPixelBufferUnlockBaseAddress(buffer, [])
+                if i == 0, let p = light.createCGImage(CIImage(cvPixelBuffer: buffer), from: CGRect(x: 0, y: 0, width: layers.width, height: layers.height)) { try? UIImage(cgImage: p).jpegData(compressionQuality: 0.9)?.write(to: first, options: .atomic) }
                 ok = pixels.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(rate)))
             }
             if !ok { writer.cancelWriting(); return nil }
@@ -116,7 +139,7 @@ enum LockArt {
     struct Layers {
         let width: Int, height: Int
         private let back: CGImage?, front: CGImage, shade: CGGradient
-        private var scene: Space.Scene?, edges: CGImage?, zoomed = false
+        private var scene: Space.Scene?, edges: CGImage?, zoomed = false, soft: MTLTexture?
 
         // `still` is one picture from the middle of the movement. It's also made with the screen locked, where the graphics chip is off limits.
         init?(_ cover: UIImage, width w: Int, wide: Bool = false, deep: Bool = false, still: Bool = false) {
@@ -157,11 +180,15 @@ enum LockArt {
                 // The same soft edges, as a mask for the moving picture
                 let fades = [0.0, 0.35, 0.8, 1, 1, 0.8, 0.35, 0].map { CGColor(gray: $0, alpha: 1) } as CFArray, g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: fades, locations: [0, 0.05, 0.12, 0.2, 0.8, 0.88, 0.95, 1])!
                 m.drawLinearGradient(g, start: .zero, end: CGPoint(x: n, y: 0), options: []); m.setBlendMode(.multiply); m.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: n), options: [])
-                edges = m.makeImage(); scene = Space.shared?.scene(l)
+                edges = m.makeImage(); soft = Space.shared?.small(b); scene = soft == nil ? nil : Space.shared?.scene(l)
             }
             // Darker at the top and bottom, where the clock and the buttons are
             shade = CGGradient(colorsSpace: space, colors: [0.55, 0.12, 0, 0.1, 0.42].map { CGColor(gray: 0, alpha: $0) } as CFArray, locations: [0, 0.25, 0.5, 0.75, 1])!
         }
+
+        // With the graphics chip alone, without a detour through the processor
+        var quick: Bool { scene != nil && Space.shared != nil }
+        func draw(into p: CVPixelBuffer, _ t: Double) -> Bool { guard let scene, let s = Space.shared else { return false }; return s.lockScreen(scene, soft: soft, box: front.width, t, into: p) }
 
         func draw(_ c: CGContext, _ t: Double) {
             let w = Double(width), h = Double(height), a = t * 2 * .pi

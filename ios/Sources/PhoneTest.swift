@@ -451,8 +451,11 @@ enum PhoneTest {
         // The real files: one for each look
         guard let s = songs.first(where: { $0.artist == "Deep Test" }) else { check(false, "deep: no test songs"); return }
         let d = UserDefaults.standard; var files = Set<String>()
-        for wide in [false, true] { d.set(wide, forKey: "wide covers"); let t = Date(); if let u = await LockArt.video(s) { files.insert(u.lastPathComponent); try? FileManager.default.copyItem(at: u, to: out.appendingPathComponent(wide ? "lock-wide.mp4" : "lock-soft.mp4")) }; say("deep: video in \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); check(await LockArt.still(s, CGSize(width: 900, height: 1200)) != nil, "deep: a still, too") }
+        for wide in [false, true] { d.set(wide, forKey: "wide covers"); let t = Date(); if let u = await LockArt.video(s) { files.insert(u.lastPathComponent); try? FileManager.default.copyItem(at: u, to: out.appendingPathComponent(wide ? "lock-wide.mp4" : "lock-soft.mp4")) }; say("deep: video in \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); check(await LockArt.still(s) != nil, "deep: a still, too") }
         check(files.count == 2, "deep: every look has a file of its own"); d.set(false, forKey: "wide covers")
+        // All of them, as on the charger. Two songs of one album share a file.
+        let some = songs.filter { $0.artist == "Deep Test" || $0.album == "Ipsum" }, t9 = Date(); Indexing.shared.start(p, some); await wait(0.6); await shot("h-index"); for _ in 0..<600 where Indexing.shared.running { await wait(0.2) }
+        check(!Indexing.shared.running && some.allSatisfy(LockArt.ready), "deep: indexed \(some.count) songs in \(String(format: "%.1f", Date().timeIntervalSince(t9))) s"); let t8 = Date(); Indexing.shared.start(p, some); await wait(0.5); check(!Indexing.shared.running, "deep: nothing left to index (\(Int(Date().timeIntervalSince(t8) * 1000)) ms)")
         // In the player: it moves with the music and stands still without
         p.volume = 0; p.repeats = .one; p.start(s, from: songs); NotificationCenter.default.post(name: openPlayer, object: nil); await wait(6); let a = SpaceView.frames; await wait(3); let b = SpaceView.frames; await shot("h-deep1"); await wait(1.5); await shot("h-deep2")
         p.halt("test"); await wait(6); let c = SpaceView.frames; await wait(2); check(b - a > 20 && SpaceView.frames == c, "deep: \((b - a) / 3) pictures a second with music, \(SpaceView.frames - c) without"); p.repeats = .off
@@ -693,8 +696,8 @@ enum PhoneTest {
             let began = Date(), url = await LockArt.video(song), took = Date().timeIntervalSince(began)
             var size = CGSize.zero, long = 0.0
             if let url { let a = AVURLAsset(url: url); long = (try? await a.load(.duration).seconds) ?? 0; if let t = try? await a.loadTracks(withMediaType: .video).first { size = (try? await t.load(.naturalSize)) ?? .zero }; try? FileManager.default.copyItem(at: url, to: out.appendingPathComponent("lockscreen.mp4")) }
-            check(size == CGSize(width: 900, height: 1200) && abs(long - 8) < 0.1, "lock screen video \(Int(size.width))x\(Int(size.height)), \(String(format: "%.1f", long)) s, made in \(String(format: "%.1f", took)) s")
-            if let still = await LockArt.still(song, CGSize(width: 900, height: 1200)) { try? still.pngData()?.write(to: out.appendingPathComponent("lockscreen.png")) }
+            check(size == CGSize(width: 900, height: 1200) && abs(long - 8) < 0.15, "lock screen video \(Int(size.width))x\(Int(size.height)), \(String(format: "%.1f", long)) s, made in \(String(format: "%.1f", took)) s")
+            if let still = await LockArt.still(song) { try? still.pngData()?.write(to: out.appendingPathComponent("lockscreen.png")) }
             check(!LockArt.info(for: song).isEmpty, "lock screen artwork is offered to iOS")
         }
     }

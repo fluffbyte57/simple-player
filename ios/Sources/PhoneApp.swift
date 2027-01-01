@@ -11,11 +11,12 @@ struct SimplePlayerApp: App {
             RootView().environmentObject(player).preferredColorScheme(.dark).tint(.accent)
                 .task {
                     await player.refresh()
+                    Indexing.shared.watch(player)
                     #if DEBUG
                     PhoneTest.runIfAsked(player)
                     #endif
                 }
-                .onChange(of: phase) { p in if p == .active && !player.library.isEmpty { LockArt.prepare(player); player.tellMac(); Task { await player.refresh() } } else if p == .background && !player.playing { History.shared.finish() } }      // songs may have been added from the PC
+                .onChange(of: phase) { p in if p == .active && !player.library.isEmpty { LockArt.prepare(player); player.tellMac(); Task { await player.refresh(); Indexing.shared.look(player) } } else if p == .background && !player.playing { History.shared.finish() } }      // songs may have been added from the PC
         }
     }
 }
@@ -63,7 +64,7 @@ struct RootView: View {
         #endif
     }
 
-    private func tab(_ v: some View) -> some View { v.safeAreaInset(edge: .bottom, spacing: 0) { if player.current != nil { MiniPlayer { open = true } } } }
+    private func tab(_ v: some View) -> some View { v.safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { IndexingNote(); if player.current != nil { MiniPlayer { open = true } } } } }
 }
 
 struct Cover: View {

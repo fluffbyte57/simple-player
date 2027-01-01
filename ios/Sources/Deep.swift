@@ -29,7 +29,7 @@ enum Deep {
     }()
 
     // Covers of the same album look the same, so the picture itself is the name
-    private static func name(_ c: CGImage) -> String {
+    static func name(_ c: CGImage) -> String {
         let b = bytes(c, 32, 32); var h: UInt64 = 14695981039346656037
         for x in b { h = (h ^ UInt64(x >> 2)) &* 1099511628211 }
         return String(h, radix: 36)
@@ -223,7 +223,8 @@ enum Deep {
 final class Space {
     static let shared = Space()
     static let zoom: Float = 1.07                           // a little closer, so the border never shows
-    let device: MTLDevice, queue: MTLCommandQueue, pipe: MTLRenderPipelineState
+    let device: MTLDevice, queue: MTLCommandQueue, pipe: MTLRenderPipelineState, lockPipe: MTLRenderPipelineState
+    private var textures: CVMetalTextureCache?
 
     struct Scene { let color: MTLTexture, depth: MTLTexture, plate: MTLTexture }
     private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float }
@@ -232,7 +233,10 @@ final class Space {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let l = try? d.makeLibrary(source: Space.code, options: nil) else { return nil }
         let p = MTLRenderPipelineDescriptor(); p.vertexFunction = l.makeFunction(name: "corner"); p.fragmentFunction = l.makeFunction(name: "look"); p.colorAttachments[0].pixelFormat = .bgra8Unorm
         guard let s = try? d.makeRenderPipelineState(descriptor: p) else { return nil }
-        device = d; queue = q; pipe = s
+        p.fragmentFunction = l.makeFunction(name: "lockscreen")
+        guard let t = try? d.makeRenderPipelineState(descriptor: p) else { return nil }
+        device = d; queue = q; pipe = s; lockPipe = t
+        CVMetalTextureCacheCreate(nil, nil, d, nil, &textures)
     }
 
     // For every dot on the screen a line of sight goes into the picture, from near to far, until it meets something.
@@ -243,25 +247,49 @@ final class Space {
     struct Dot { float4 at [[position]]; float2 uv; };
     struct Look { float2 shift; float zoom; float focus; };
     vertex Dot corner(uint i [[vertex_id]]) { float2 p = float2((i << 1) & 2, i & 2); Dot d; d.at = float4(p * 2 - 1, 0, 1); d.uv = float2(p.x, 1 - p.y); return d; }
-    fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]]) {
+    float3 see(float2 at, float2 shift, float zoom, float focus, texture2d<float> color, texture2d<float> depth, texture2d<float> plate) {
         constexpr sampler s(filter::linear, address::mirrored_repeat);
-        float2 uv = (in.uv - 0.5) / l.zoom + 0.5;
+        float2 uv = (at - 0.5) / zoom + 0.5;
         const int steps = 28;
-        float last = 1, lastGap = 0, level = 1, d = 0; float2 p = uv;
+        float last = 1, lastGap = 0, level = 1, d = 0;
         for (int i = 0; i <= steps; i++) {
             level = 1 - float(i) / steps;
-            p = uv - l.shift * (level - l.focus);
-            d = depth.sample(s, p).r;
+            d = depth.sample(s, uv - shift * (level - focus)).r;
             if (d >= level) break;
             last = level; lastGap = level - d;
         }
         float over = max(0.0, d - level), t = lastGap + over > 1e-5 ? lastGap / (lastGap + over) : 1;
-        float2 q = uv - l.shift * (mix(last, level, t) - l.focus);
-        float4 front = color.sample(s, q);
+        float3 front = color.sample(s, uv - shift * (mix(last, level, t) - focus)).rgb;
         float pd = plate.sample(s, uv).a;
-        for (int i = 0; i < 3; i++) pd = plate.sample(s, uv - l.shift * (pd - l.focus)).a;
-        float4 back = plate.sample(s, uv - l.shift * (pd - l.focus));
-        return float4(mix(front.rgb, back.rgb, smoothstep(0.07, 0.16, over)), 1);
+        for (int i = 0; i < 3; i++) pd = plate.sample(s, uv - shift * (pd - focus)).a;
+        float3 back = plate.sample(s, uv - shift * (pd - focus)).rgb;
+        return mix(front, back, smoothstep(0.07, 0.16, over));
+    }
+    fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]]) {
+        return float4(see(in.uv, l.shift, l.zoom, l.focus, color, depth, plate), 1);
+    }
+
+    // The whole lock screen at once. Counted from the bottom, like the drawing in LockArt that it has to match.
+    struct Lock { float2 shift; float2 size; float zoom; float focus; float turn; float box; uint wide; };
+    float steps5(float v, float4 at, float4 a, float b) {        // five values over the height: at 0, at.x, at.y, at.z and 1
+        if (v < at.x) return mix(a.x, a.y, v / at.x);
+        if (v < at.y) return mix(a.y, a.z, (v - at.x) / (at.y - at.x));
+        if (v < at.z) return mix(a.z, a.w, (v - at.y) / (at.z - at.y));
+        return mix(a.w, b, (v - at.z) / (1 - at.z));
+    }
+    float fade(float x) { x = min(x, 1 - x); return x < 0.05 ? 0.35 * x / 0.05 : x < 0.12 ? mix(0.35, 0.8, (x - 0.05) / 0.07) : x < 0.2 ? mix(0.8, 1.0, (x - 0.12) / 0.08) : 1; }
+    fragment float4 lockscreen(Dot in [[stage_in]], constant Lock &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> soft [[texture(3)]]) {
+        float w = l.size.x, h = l.size.y, v = 1 - in.uv.y, a = l.turn;
+        if (l.wide) return float4(see(in.uv, l.shift, l.zoom, l.focus, color, depth, plate) * (1 - steps5(v, float4(0.22, 0.5, 0.78, 0), float4(0.5, 0.1, 0, 0.06), 0.34)), 1);
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float2 p = float2(in.uv.x * w, v * h), c = p - float2(w / 2 + sin(a) * w * 0.06, h / 2 + cos(a) * h * 0.05);
+        float r = sin(a) * 0.16, side = h * (1.42 + 0.06 * cos(a));
+        float2 q = float2(cos(r) * c.x + sin(r) * c.y, cos(r) * c.y - sin(r) * c.x) / side;
+        float3 out = soft.sample(s, float2(q.x + 0.5, 0.5 - q.y)).rgb * (1 - steps5(v, float4(0.25, 0.5, 0.75, 0), float4(0.55, 0.12, 0, 0.1), 0.42));
+        float size = l.box * (1 + 0.018 * sin(a));
+        float2 b = (p - float2((w - size) / 2, (h - size) / 2 + h * 0.02)) / size;
+        if (all(b > 0) && all(b < 1)) out = mix(out, see(float2(b.x, 1 - b.y), l.shift, l.zoom, l.focus, color, depth, plate), fade(b.x) * fade(b.y));
+        return float4(out, 1);
     }
     """
 
@@ -281,7 +309,21 @@ final class Space {
         e.setFragmentTexture(s.color, index: 0); e.setFragmentTexture(s.depth, index: 1); e.setFragmentTexture(s.plate, index: 2)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
     }
-    // One picture, for the lock screen's video
+    // A frame of the lock screen's video, drawn right where the video is made
+    private struct Lock { var shift: SIMD2<Float>, size: SIMD2<Float>, zoom: Float, focus: Float, turn: Float, box: Float, wide: UInt32 }
+    func small(_ c: CGImage) -> MTLTexture? { texture(Deep.bytes(c, c.width, c.height), c.width, c.height, .rgba8Unorm, 4) }
+    func lockScreen(_ s: Scene, soft: MTLTexture?, box: Int, _ t: Double, into p: CVPixelBuffer) -> Bool {
+        let w = CVPixelBufferGetWidth(p), h = CVPixelBufferGetHeight(p); var m: CVMetalTexture?
+        guard let textures, CVMetalTextureCacheCreateTextureFromImage(nil, textures, p, nil, .bgra8Unorm, w, h, 0, &m) == kCVReturnSuccess, let m, let x = CVMetalTextureGetTexture(m), let b = queue.makeCommandBuffer() else { return false }
+        let d = MTLRenderPassDescriptor(); d.colorAttachments[0].texture = x; d.colorAttachments[0].loadAction = .dontCare; d.colorAttachments[0].storeAction = .store
+        guard let e = b.makeRenderCommandEncoder(descriptor: d) else { return false }
+        var l = Lock(shift: Space.path(t), size: SIMD2(Float(w), Float(h)), zoom: Space.zoom, focus: 0.4, turn: Float(t * 2 * .pi), box: Float(box), wide: soft == nil ? 1 : 0)
+        e.setRenderPipelineState(lockPipe); e.setFragmentBytes(&l, length: MemoryLayout<Lock>.stride, index: 0)
+        for (i, t) in [s.color, s.depth, s.plate, soft ?? s.plate].enumerated() { e.setFragmentTexture(t, index: i) }
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding(); b.commit(); b.waitUntilCompleted()
+        return b.status == .completed
+    }
+    // One picture, for the self test and for when the short way doesn't work
     func picture(_ s: Scene, _ shift: SIMD2<Float>, _ w: Int, _ h: Int) -> CGImage? {
         let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false); t.usage = .renderTarget; t.storageMode = .shared
         guard let x = device.makeTexture(descriptor: t), let b = queue.makeCommandBuffer() else { return nil }
