@@ -149,8 +149,38 @@ enum Deep {
 
     // MARK: A taller picture
 
-    // The cover goes on above and below as its own mirror image, and the further away from it, the softer it gets
-    static func expand(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
+    // A model that fills holes in pictures invents what goes on above and below the cover. It sees the cover and an empty
+    // strip, once for the top and once for the bottom. It's big, so it's only in memory while it works.
+    private static func tallFile(_ c: CGImage) -> URL { folder.appendingPathComponent(name(c) + "-tall1.jpg") }
+    static func known(_ cover: UIImage) -> Bool { flat(cover, 1024).map { FileManager.default.fileExists(atPath: tallFile($0).path) } ?? false }
+    private static let drawing = NSLock()
+    static func invent(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
+        drawing.lock(); defer { drawing.unlock() }
+        let file = tallFile(c)
+        if let i = UIImage(contentsOfFile: file.path)?.cgImage { return i }
+        guard !Steady.away, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return nil }
+        let n = 800, all = n * h / w, gap = (all - n) / 2, k = MLModelConfiguration(); k.computeUnits = .all
+        guard let u = Bundle.main.url(forResource: "fill", withExtension: "mlmodelc"), let m = try? MLModel(contentsOf: u, configuration: k), let start = mirrored(c, n, all) else { return nil }
+        func canvas(_ gray: Bool, _ w: Int, _ h: Int) -> CGContext? { CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: gray ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB(), bitmapInfo: gray ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue) }
+        guard let out = canvas(false, n, all) else { return nil }
+        out.draw(start, in: CGRect(x: 0, y: 0, width: n, height: all))
+        let light = CIContext()
+        for top in [true, false] {
+            // What the model sees: a square with the cover and the strip. Rows are counted from the top here.
+            guard let part = start.cropping(to: CGRect(x: 0, y: top ? 0 : all - n, width: n, height: n)), let hole = canvas(true, n, n) else { return nil }
+            hole.setFillColor(gray: 0, alpha: 1); hole.fill(CGRect(x: 0, y: 0, width: n, height: n)); hole.setFillColor(gray: 1, alpha: 1)
+            hole.fill(CGRect(x: 0, y: top ? n - gap - 3 : 0, width: n, height: gap + 3))                    // three rows of the cover too, for the seam
+            guard let mask = hole.makeImage(), let i = try? MLFeatureValue(cgImage: part, pixelsWide: n, pixelsHigh: n, pixelFormatType: kCVPixelFormatType_32BGRA, options: nil), let q = try? MLFeatureValue(cgImage: mask, pixelsWide: n, pixelsHigh: n, pixelFormatType: kCVPixelFormatType_OneComponent8, options: nil),
+                  let answer = try? m.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": i, "mask": q])), let p = answer.featureValue(for: "output")?.imageBufferValue, let made = light.createCGImage(CIImage(cvPixelBuffer: p), from: CGRect(x: 0, y: 0, width: n, height: n)) else { return nil }
+            out.saveGState(); out.clip(to: CGRect(x: 0, y: top ? all - gap - 3 : 0, width: n, height: gap + 3)); out.draw(made, in: CGRect(x: 0, y: top ? all - n : 0, width: n, height: n)); out.restoreGState()
+        }
+        guard let r = out.makeImage() else { return nil }
+        try? UIImage(cgImage: r).jpegData(compressionQuality: 0.93)?.write(to: file, options: .atomic)
+        return r
+    }
+
+    // The cover goes on above and below as its own mirror image. For when nothing was invented yet.
+    private static func mirrored(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
         guard let x = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         let n = Double(w), gap = Double(h - w) / 2
         x.interpolationQuality = .high
@@ -158,25 +188,33 @@ enum Deep {
         for (edge, clip) in [(gap, CGRect(x: 0, y: 0, width: n, height: gap)), (gap + n, CGRect(x: 0, y: gap + n, width: n, height: gap))] {
             x.saveGState(); x.clip(to: clip); x.translateBy(x: 0, y: edge * 2); x.scaleBy(x: 1, y: -1); x.draw(c, in: CGRect(x: 0, y: gap, width: n, height: n)); x.restoreGState()
         }
+        return x.makeImage()
+    }
+
+    // The tall picture, softer and softer the further it gets from the cover
+    static func expand(_ c: CGImage, _ w: Int, _ h: Int) -> CGImage? {
+        let n = Double(w), H = Double(h), gap = (H - n) / 2, all = CGRect(x: 0, y: 0, width: w, height: h), real = invent(c, w, h)
+        guard let x = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let base = real ?? mirrored(c, w, h) else { return nil }
+        x.interpolationQuality = .high; x.draw(base, in: all)
+        if real != nil { x.draw(c, in: CGRect(x: 0, y: gap + 3, width: n, height: n - 6)) }       // the cover itself stays as sharp as it was
         guard let sharp = x.makeImage(), let m = CGContext(data: nil, width: 8, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        // Where it's soft: fully at the ends, not at all in the middle
-        let H = Double(h), at = [0, gap * 0.55, gap, gap + n * 0.1].map { CGFloat($0 / H) }
-        let soft = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: [1, 0.6, 0.22, 0, 0, 0.22, 0.6, 1].map { CGColor(gray: $0, alpha: 1) } as CFArray, locations: at + at.reversed().map { 1 - $0 })!
+        // Where it's soft: fully at the ends, not at all in the middle. A mirror image needs more of it than a real one.
+        let at = [0, gap * 0.55, gap, gap + n * 0.1].map { CGFloat($0 / H) }, most = real == nil ? [1, 0.6, 0.22, 0] : [1, 0.42, 0.08, 0]
+        let soft = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: (most + most.reversed()).map { CGColor(gray: $0, alpha: 1) } as CFArray, locations: at + at.reversed().map { 1 - $0 })!
         m.drawLinearGradient(soft, start: .zero, end: CGPoint(x: 0, y: H), options: [])
         guard let mask = m.makeImage() else { return nil }
-        let all = CGRect(x: 0, y: 0, width: w, height: h), i = CIImage(cgImage: sharp)
-        let out = i.clampedToExtent().applyingFilter("CIMaskedVariableBlur", parameters: ["inputMask": CIImage(cgImage: mask).transformed(by: CGAffineTransform(scaleX: n / 8, y: 1)).clampedToExtent(), kCIInputRadiusKey: n * 0.05]).cropped(to: all)
+        let out = CIImage(cgImage: sharp).clampedToExtent().applyingFilter("CIMaskedVariableBlur", parameters: ["inputMask": CIImage(cgImage: mask).transformed(by: CGAffineTransform(scaleX: n / 8, y: 1)).clampedToExtent(), kCIInputRadiusKey: n * (real == nil ? 0.05 : 0.035)]).cropped(to: all)
         return CIContext(options: [.useSoftwareRenderer: Steady.away]).createCGImage(out, from: all) ?? sharp
     }
-    // The same for the depth
-    static func expand(_ d: [Float], _ w: Int, _ h: Int) -> [Float] {
-        let gap = (h - w) / 2
-        return (0..<h).flatMap { y -> [Float] in var s = y - gap; if s < 0 { s = -s - 1 } else if s >= w { s = 2 * w - 1 - s }; s = max(0, min(w - 1, s)); return Array(d[s * w..<(s + 1) * w]) }
-    }
-    static func makeWide(_ cover: UIImage, _ tall: CGImage) -> Layers? {
-        guard let c = flat(cover, 1024), let d = depth(c) else { return nil }
+    static func makeWide(_ tall: CGImage) -> Layers? {
+        guard let d = depth(tall) else { return nil }
         let h = side * tall.height / tall.width
-        return layers(tall, expand(d, side, h), width: side, height: h)
+        var big = [Float](repeating: 0, count: side * h), d2 = d
+        d2.withUnsafeMutableBytes { r in big.withUnsafeMutableBytes { o in
+            var a = vImage_Buffer(data: r.baseAddress!, height: UInt(side), width: UInt(side), rowBytes: side * 4), b = vImage_Buffer(data: o.baseAddress!, height: UInt(h), width: UInt(side), rowBytes: side * 4)
+            vImageScale_PlanarF(&a, &b, nil, vImage_Flags(kvImageHighQualityResampling))
+        } }
+        return layers(tall, big.map { max(0, min(1, $0)) }, width: side, height: h)
     }
 }
 

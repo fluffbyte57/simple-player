@@ -97,9 +97,9 @@ mkdir -p "$APP/Settings.bundle"; cat > "$APP/Settings.bundle/Root.plist" <<'P'
 </array></dict></plist>
 P
 plutil -lint "$APP/Settings.bundle/Root.plist" > /dev/null
-cp "../lib/Cavern licence.md" "Karaoke model licence.md" "Depth model licence.md" "$APP/"
+cp "../lib/Cavern licence.md" "Karaoke model licence.md" "Cover models licence.md" "$APP/"
 bash get-model.sh; xcrun coremlcompiler compile model/karaoke.mlpackage "$APP" --platform iOS --deployment-target 16.0 > /dev/null; [ -d "$APP/karaoke.mlmodelc" ]
-xcrun coremlcompiler compile model/depth.mlpackage "$APP" --platform iOS --deployment-target 17.0 > /dev/null; [ -d "$APP/depth.mlmodelc" ]
+for m in depth fill; do xcrun coremlcompiler compile model/$m.mlpackage "$APP" --platform iOS --deployment-target 17.0 > /dev/null; [ -d "$APP/$m.mlmodelc" ]; done
 # Signed for nobody in particular; the sideloading tool signs it again with your own Apple ID
 codesign --force --sign - "$FW"; codesign --force --sign - "$APP"
 if [ "$SDK" = iphoneos ]; then rm -rf build/Payload; mkdir build/Payload; cp -R "$APP" build/Payload/; (cd build && zip -qry SimplePlayer.ipa Payload); fi

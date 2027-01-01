@@ -16,7 +16,7 @@ enum LockArt {
     }()
 
     // Every look has files of its own
-    private static var style: String { (Deep.wide ? "-wide1" : "") + (Deep.on ? "-deep1" : "") }
+    private static var style: String { (Deep.wide ? "-wide2" : "") + (Deep.on ? "-deep1" : "") }
 
     static func info(for song: Song) -> [String: Any] {
         guard #available(iOS 26.0, *), MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork) else { return [:] }
@@ -51,6 +51,8 @@ enum LockArt {
         let file = folder.appendingPathComponent("\(Covers.key(song))\(style)-\(min(1290, max(600, Int(size.width)))).jpg")
         if let i = UIImage(contentsOfFile: file.path) { return i }
         guard let i = await draw(song, size) else { return nil }
+        // With the screen locked nothing new is invented, so that picture isn't kept
+        if Deep.wide, let c = await Library.cover(song.url), !Deep.known(c) { return i }
         try? i.jpegData(compressionQuality: 0.9)?.write(to: file, options: .atomic)
         return i
     }
@@ -122,10 +124,10 @@ enum LockArt {
             guard let cg = cover.cgImage else { return nil }
             zoomed = deep
             if wide {
-                guard let square = Deep.flat(cover, width), let tall = Deep.expand(square, width, height) else { return nil }
+                guard let square = Deep.flat(cover, 1024), let tall = Deep.expand(square, width, height) else { return nil }
                 back = nil; front = tall
                 shade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [0.5, 0.1, 0, 0.06, 0.34].map { CGColor(gray: 0, alpha: $0) } as CFArray, locations: [0, 0.22, 0.5, 0.78, 1])!
-                if deep, !still, let l = Deep.makeWide(cover, tall) { scene = Space.shared?.scene(l) }
+                if deep, !still, let l = Deep.makeWide(tall) { scene = Space.shared?.scene(l) }
                 return
             }
             let space = CGColorSpaceCreateDeviceRGB(), info = CGImageAlphaInfo.premultipliedLast.rawValue

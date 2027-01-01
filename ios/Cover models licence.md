@@ -1,6 +1,10 @@
-# Depth model
+# Cover models
 
-3D covers use **Depth Anything V2 Small** by Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao, Xiaogang Xu, Jiashi Feng and Hengshuang Zhao ([project](https://github.com/DepthAnything/Depth-Anything-V2)), in the [Core ML version by Apple](https://huggingface.co/apple/coreml-depth-anything-v2-small). Nothing in the model was changed.
+3D covers use **Depth Anything V2 Small** by Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao, Xiaogang Xu, Jiashi Feng and Hengshuang Zhao ([project](https://github.com/DepthAnything/Depth-Anything-V2)), in the [Core ML version by Apple](https://huggingface.co/apple/coreml-depth-anything-v2-small).
+
+Expanded covers use **LaMa** by Roman Suvorov and others ([project](https://github.com/advimman/lama)), in the [Core ML version by Daisuke Majima](https://huggingface.co/mlboydaisuke/LaMa-CoreML), made smaller by [cuberone](https://huggingface.co/cuberone/LaMa-CoreML-INT8).
+
+Nothing in these files was changed here. Both are under the Apache License 2.0:
 
 ```
                                  Apache License

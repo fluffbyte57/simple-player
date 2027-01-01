@@ -441,6 +441,7 @@ enum PhoneTest {
             check(levels > 4, "deep: \(s.title) has \(levels) of 16 levels, \(String(format: "%.2f s, %.2f s the second time", t1.timeIntervalSince(t0), t2))")
             save(grey(l.depth, l.width, l.height), "deep-\(i)-depth"); save(space.picture(scene, .zero, 700, 700), "deep-\(i)-a-middle")
             save(space.picture(scene, [-0.045, 0.01], 700, 700), "deep-\(i)-b-left"); save(space.picture(scene, [0.045, -0.01], 700, 700), "deep-\(i)-c-right")
+            if let c = Deep.flat(cover, 1024) { let t = Date(), r = await Task.detached { Deep.invent(c, 900, 1200) }.value; check(r != nil, "deep: above and below \(s.title) invented in \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); save(r, "deep-\(i)-d-tall") }
             for (wide, deep) in [(true, true), (true, false), (false, true)] {
                 let t = Date(); guard let k = await Task.detached(operation: { LockArt.Layers(cover, width: 900, wide: wide, deep: deep) }).value, let c = CGContext(data: nil, width: 900, height: 1200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { check(false, "deep: no lock screen"); continue }
                 let t1 = Date(); k.draw(c, 0.25); let t2 = Date(); if i == 0 { say("deep: lock screen wide \(wide) deep \(deep): \(Int(t1.timeIntervalSince(t) * 1000)) ms, then \(Int(t2.timeIntervalSince(t1) * 1000)) ms a picture") }
