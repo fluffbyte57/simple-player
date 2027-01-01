@@ -185,9 +185,9 @@ final class Ears: ObservableObject {
             let wish = guess.map { $0 * pace }, off = log(pace * whole / max(0.3, min(voiced, whole * 1.6)))
             func begin(_ k: Int, _ i: Int) -> Double {
                 let f = a + i * grid
-                var c = -1.1 * Double(max(s.hit[f], s.hit[min(b, f + 1)]))
-                if !s.on[min(b, f + 3)] { c += 1.2 }                                  // nobody is singing here
-                else if !s.on[max(0, f - 4)] { c -= 0.25 }                            // after a breath
+                var c = -2 * Double(max(s.hit[f], s.hit[min(b, f + 1)]))
+                if !s.on[min(b, f + 3)] { c += 2 }                                    // nobody is singing here
+                else if !s.on[max(0, f - 4)] { c -= 0.5 }                             // after a breath
                 if let m = marks[k] { let d = (Double(f) / 100 - m) / 0.09; c += min(4, d * d * 0.5) }
                 return c
             }
@@ -200,8 +200,8 @@ final class Ears: ObservableObject {
                     let here = begin(k, i)
                     var low = Double.infinity, who = 0
                     for j in max(0, i - far)..<i - 1 where cost[j] < low + 2 {
-                        // Silence hardly counts: a pause isn't part of the word
-                        let raw = Double((i - j) * grid) / 100, sung = Double(s.sung(a + j * grid, a + i * grid)) / 100, d = log(max(0.04, sung + 0.2 * (raw - sung)) / w), c = cost[j] + 1.5 * d * d
+                        // Silence doesn't count: a pause isn't part of the word
+                        let sung = Double(s.sung(a + j * grid, a + i * grid)) / 100, d = log(max(0.04, sung) / w), c = cost[j] + 2 * d * d
                         if c < low { low = c; who = j }
                     }
                     new[i] = low + here; back[i] = who
@@ -209,9 +209,9 @@ final class Ears: ObservableObject {
                 cost = new; from.append(back)
             }
             // The last word still needs time before the next line
-            for i in 0..<size where cost[i] < .infinity { let left = Double(s.sung(a + i * grid, min(b, Int(next * 100)))) / 100, d = log(max(0.04, left) / max(0.08, wish[n - 1])); cost[i] += left < wish[n - 1] ? 1.2 * d * d : 0.25 * d * d }
+            for i in 0..<size where cost[i] < .infinity { let left = Double(s.sung(a + i * grid, min(b, Int(next * 100)))) / 100, d = log(max(0.04, left) / max(0.08, wish[n - 1])); cost[i] += left < wish[n - 1] ? 0.6 * d * d : 0.25 * d * d }
             guard let end = cost.indices.min(by: { cost[$0] < cost[$1] }), cost[end] < .infinity else { continue }
-            let total = cost[end] + 1.6 * off * off
+            let total = cost[end] + 0.8 * off * off
             if total < best.cost { var at = [end]; for b in from.reversed() { at.append(b[at.last!]) }; best = (total, at.reversed()) }
         }
         guard best.at.count == n else { return nil }

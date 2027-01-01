@@ -78,10 +78,11 @@ final class NewYear: ObservableObject {
             if UIApplication.shared.applicationState == .active { self?.check() }
         }
     }
-    func party(_ y: Int) {
+    private var ending: Task<Void, Never>?
+    func party(_ y: Int, seconds: Double = 12) {
         withAnimation(.easeOut(duration: 0.3)) { year = y }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        Task { try? await Task.sleep(nanoseconds: 9_000_000_000); stop() }
+        ending?.cancel(); ending = Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); if !Task.isCancelled { stop() } }
     }
     func stop() { withAnimation(.easeIn(duration: 0.6)) { year = nil } }
 }
@@ -108,8 +109,9 @@ struct Confetti: View {
                     ZStack {
                         if !calm { Canvas { c, size in
                             for (i, p) in pieces.enumerated() {
-                                let u = t - p.late
-                                guard u > 0 else { continue }
+                                let once = 1.25 / p.fall                // it falls past the bottom, then starts again at the top
+                                guard t > p.late else { continue }
+                                let u = (t - p.late).truncatingRemainder(dividingBy: once)
                                 let y = -20 + size.height * p.fall * u * (1 + u * 0.06), x = size.width * p.x + sin(u * 2.1 + Double(i)) * p.sway
                                 guard y < size.height + 20 else { continue }
                                 var d = c; d.translateBy(x: x, y: y); d.rotate(by: .radians(u * p.spin)); d.scaleBy(x: 1, y: 0.25 + 0.75 * abs(cos(u * p.spin * 1.3)))
@@ -125,6 +127,9 @@ struct Confetti: View {
                     }
                 }
             }.ignoresSafeArea().contentShape(Rectangle())
+                #if DEBUG
+                .onAppear { PhoneTest.parties += 1 }.onDisappear { PhoneTest.parties -= 1 }
+                #endif
                 .onAppear { began = Date(); withAnimation(.spring(response: 0.5, dampingFraction: 0.55)) { big = true } }
                 .accessibilityElement(children: .ignore).accessibilityLabel("Happy New Year \(String(year))").accessibilityAddTraits(.isButton)
         }

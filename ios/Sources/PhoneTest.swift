@@ -33,6 +33,7 @@ final class Shaking: NSObject {
 enum PhoneTest {
     static let openPlayer = Notification.Name("test.open"), closePlayer = Notification.Name("test.close"), show = Notification.Name("test.show"), tab = Notification.Name("test.tab"), story = Notification.Name("test.story"), slide = Notification.Name("test.slide"), photo = Notification.Name("test.photo"), look = Notification.Name("test.look"), page = Notification.Name("test.page")
     nonisolated static func say(_ s: String) { print("TEST " + s); fflush(stdout) }
+    static var parties = 0                          // how many confetti showers are on screen
     static var stories = 0                          // how many Replay stories are open
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
     // Asks the build machine for a screenshot and waits until it has been taken
@@ -338,8 +339,8 @@ enum PhoneTest {
         let eve = NewYear.due(at(2026, 12, 31, 23, 59), done: 0, cal), hit = NewYear.due(at(2027, 1, 1, 0, 0), done: 0, cal), morning = NewYear.due(at(2027, 1, 1, 10, 0), done: 2027, cal), later = NewYear.due(at(2027, 1, 2, 0, 0), done: 0, cal)
         check(eve.year == nil && eve.next == at(2027, 1, 1, 0, 0) && hit.year == 2027 && morning.year == nil && later.year == nil, "new year: at midnight, once")
         NotificationCenter.default.post(name: show, object: "news"); await wait(1.5); await shot("d-news"); NotificationCenter.default.post(name: show, object: "no news"); await wait(1.2)
-        NewYear.shared.party(2027); await wait(2.6); await shot("d-party"); NewYear.shared.stop(); await wait(1)
-        NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5); NewYear.shared.party(2027); await wait(2.2); await shot("d-party-player"); NewYear.shared.stop(); await wait(0.8); check(NewYear.shared.year == nil, "new year: and then it's over")
+        NewYear.shared.party(2027, seconds: 90); await wait(3); check(parties == 1, "new year: confetti on the song list"); await shot("d-party"); NewYear.shared.stop(); await wait(1.2); check(parties == 0, "new year: tidied up")
+        NotificationCenter.default.post(name: openPlayer, object: nil); await wait(1.5); NewYear.shared.party(2027, seconds: 90); await wait(3); check(parties == 1, "new year: confetti on the player"); await shot("d-party-player"); NewYear.shared.stop(); await wait(0.8); check(NewYear.shared.year == nil, "new year: and then it's over")
         NotificationCenter.default.post(name: closePlayer, object: nil); await wait(1)
     }
 
