@@ -186,11 +186,11 @@ enum Deep {
         return b
     }
 
-    private static func spread(_ d: [Float], _ w: Int, _ h: Int, _ r: Int, near: Bool) -> [Float] {
-        var d = d, out = d; let k = UInt(r * 2 + 1)
+    private static func spread(_ d: [Float], _ w: Int, _ h: Int, _ r: Int, up: Int? = nil, near: Bool) -> [Float] {
+        var d = d, out = d; let k = UInt(r * 2 + 1), v = UInt((up ?? r) * 2 + 1)
         d.withUnsafeMutableBytes { a in out.withUnsafeMutableBytes { b in
             var x = vImage_Buffer(data: a.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), y = vImage_Buffer(data: b.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
-            if near { vImageMax_PlanarF(&x, &y, nil, 0, 0, k, k, vImage_Flags(kvImageEdgeExtend)) } else { vImageMin_PlanarF(&x, &y, nil, 0, 0, k, k, vImage_Flags(kvImageEdgeExtend)) }
+            if near { vImageMax_PlanarF(&x, &y, nil, 0, 0, v, k, vImage_Flags(kvImageEdgeExtend)) } else { vImageMin_PlanarF(&x, &y, nil, 0, 0, v, k, vImage_Flags(kvImageEdgeExtend)) }
         } }
         return out
     }
@@ -199,7 +199,9 @@ enum Deep {
         let px = bytes(color, w, h), calm = drawn(px)
         // Gaps in thin things like towers and branches are closed, so they move as one. Then everything in front gets a
         // slightly wider outline, so its edge isn't left behind. In a drawing there's hardly any depth to find.
-        let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, near: false)
+        let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
+        // Mostly to the sides, because that's where it moves. Water or a floor gets further away upwards, and compared with
+        // that it would look like something in front.
         // What's in front is cut out. Far pixels count most when the holes are filled.
         var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
         for i in 0..<w * h {
