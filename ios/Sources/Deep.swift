@@ -160,7 +160,7 @@ enum Deep {
         }
         guard let sharp = x.makeImage(), let m = CGContext(data: nil, width: 8, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
         // Where it's soft: fully at the ends, not at all in the middle
-        let H = Double(h), at = [0, gap * 0.55, gap, gap + n * 0.1].map { $0 / H }
+        let H = Double(h), at = [0, gap * 0.55, gap, gap + n * 0.1].map { CGFloat($0 / H) }
         let soft = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(), colors: [1, 0.6, 0.22, 0, 0, 0.22, 0.6, 1].map { CGColor(gray: $0, alpha: 1) } as CFArray, locations: at + at.reversed().map { 1 - $0 })!
         m.drawLinearGradient(soft, start: .zero, end: CGPoint(x: 0, y: H), options: [])
         guard let mask = m.makeImage() else { return nil }
