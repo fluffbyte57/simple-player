@@ -16,6 +16,7 @@ final class Ears: ObservableObject {
         var lines: [[Double]]                           // start, end and clearness of every word, one list for each line; empty where nothing was heard
         var swears: [[Double]]                          // heard, but not written in the lyrics
         var recognized = 0, words = 0
+        var part: Bool?                                 // only the beginning so far; never written to disk
     }
     @Published private(set) var busy = false
     private var cache: [String: Heard] = [:], none = Set<String>(), work: Task<Void, Never>?, at = ""
@@ -68,19 +69,26 @@ final class Ears: ObservableObject {
         at = songs.first?.id ?? ""; work?.cancel(); busy = false
         guard Ears.wanted else { return }
         work = Task(priority: .utility) { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)                    // the music comes first
+            try? await Task.sleep(nanoseconds: 600_000_000)                      // the music comes first
             for s in songs {
                 guard let self, !Task.isCancelled else { return }
-                if self.heard(s) != nil || s.duration > 900 { continue }
+                if let h = self.heard(s), h.part != true { continue }; if s.duration > 900 { continue }
                 while Karaoke.shared.on { try? await Task.sleep(nanoseconds: 2_000_000_000); if Task.isCancelled { return } }      // that needs the same chip
                 guard Karaoke.blocked() == nil else { continue }
                 await Timing.shared.settle(s, Array(p.library.values))
                 if Task.isCancelled { return }
                 let shift = Timing.shared.found(s)
-                guard self.heard(s) == nil, let raw = Lyrics.forSong(s.url)?.moved(shift), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { continue }
+                guard self.heard(s).map({ $0.part == true }) ?? true, let raw = Lyrics.forSong(s.url)?.moved(shift), raw.contains(where: { !$0.words.isEmpty && !$0.exact }) else { continue }
                 self.busy = true
+                // The first lines don't wait for the end of the song
+                let early: @Sendable (Heard) async -> Void = { h in
+                    await MainActor.run { [weak self] in
+                        guard let self, !Task.isCancelled, shift == Timing.shared.found(s), self.heard(s).map({ $0.part == true }) ?? true else { return }
+                        self.cache[self.key(s)] = h; self.none.remove(self.key(s)); if p.current == s { self.changed?() }
+                    }
+                }
                 let h = await Task.detached(priority: .utility) { () -> Heard? in
-                    guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model) else { return nil }
+                    guard let model = Karaoke.make(.model), let voice = await Ears.voice(s.url, s.duration, model, { so, seconds in await early(Ears.sort(so, raw, Ears.stamp(s, shift), until: seconds)) }) else { return nil }
                     return await Ears.work(voice, raw, Ears.stamp(s, shift))
                 }.value
                 self.busy = false
@@ -91,7 +99,7 @@ final class Ears: ObservableObject {
     }
 
     // Only the singer, in mono
-    nonisolated static func voice(_ url: URL, _ length: Double, _ model: any VoiceRemover) async -> [Float]? {
+    nonisolated static func voice(_ url: URL, _ length: Double, _ model: any VoiceRemover, _ early: (@Sendable ([Float], Double) async -> Void)? = nil) async -> [Float]? {
         var out: [Float] = []; out.reserveCapacity(Int(length * Unmix.rate))
         var i = 0
         while Double(i * model.step) / Unmix.rate < length {
@@ -104,16 +112,21 @@ final class Ears: ObservableObject {
             guard let music = try? model.run(song) else { return nil }
             for j in model.edge..<model.edge + model.step { out.append((song[0][j] - music[0][j] + song[1][j] - music[1][j]) / 2) }
             i += 1
+            if let early, [3, 6, 12, 22].contains(i) { await early(out, Double(out.count) / Unmix.rate) }
         }
         return out
     }
 
-    nonisolated static func work(_ voice: [Float], _ raw: [LyricLine], _ stamp: String) async -> Heard {
-        let sound = Sound(voice), said = await Recognizer.words(voice, raw.map(\.text).joined(separator: "\n"))
+    nonisolated static func work(_ voice: [Float], _ raw: [LyricLine], _ stamp: String) async -> Heard { sort(voice, raw, stamp, said: await Recognizer.words(voice, raw.map(\.text).joined(separator: "\n"))) }
+
+    // `until`: only this much of the song has been heard so far
+    nonisolated static func sort(_ voice: [Float], _ raw: [LyricLine], _ stamp: String, until: Double? = nil, said: [Said] = []) -> Heard {
+        let sound = Sound(voice)
         let marks = match(said, raw)
         var lines = [[Double]](repeating: [], count: raw.count)
         for (n, l) in raw.enumerated() where !l.words.isEmpty && !l.exact {
             let start = l.words[0].start, next = raw[(n + 1)...].first { ($0.words.first?.start ?? $0.time ?? 0) > start + 0.3 }.flatMap { $0.words.first?.start ?? $0.time } ?? l.words.last!.end + 2
+            if let until, next + 0.5 > until { break }
             // A line and its translation share a moment; only the first is sung
             if n > 0, let b = raw[n - 1].time, abs(b - start) < 0.05 { continue }
             lines[n] = place(l, next, sound, marks[n] ?? [:]) ?? []
@@ -124,7 +137,7 @@ final class Ears: ObservableObject {
         // Swears that are sung but not written down
         let known = raw.indices.flatMap { n in raw[n].words.enumerated().filter { Swears.has($0.element.text) }.map { lines[n].isEmpty ? $0.element.start : lines[n][$0.offset * 3] } }
         let extra = said.filter { w in w.sure > 0.35 && Swears.has(w.text) && !known.contains { abs($0 - w.start) < 0.7 } }.map { [$0.start, max($0.end, $0.start + 0.2)] }
-        return Heard(version: version, stamp: stamp, lines: lines, swears: extra, recognized: marks.values.reduce(0) { $0 + $1.count }, words: raw.reduce(0) { $0 + $1.words.count })
+        return Heard(version: version, stamp: stamp, lines: lines, swears: extra, recognized: marks.values.reduce(0) { $0 + $1.count }, words: raw.reduce(0) { $0 + $1.words.count }, part: until == nil ? nil : true)
     }
 
     // MARK: The sound of the voice, a hundred times a second

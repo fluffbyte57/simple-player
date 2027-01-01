@@ -55,7 +55,7 @@ enum PhoneTest {
             for s in songs { say("song  \(s.url.lastPathComponent): \(s.title) | \(s.artist) | \(s.fullQualityText) | \(s.losslessText) | atmos \(s.atmosText) | \(s.timeText)") }
             check(songs.count >= 9, "found \(songs.count) songs")
             if CommandLine.arguments.contains("looks") { await looks(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
-            if CommandLine.arguments.contains("queue") { p.volume = 0; p.start(songs[0], from: songs); await party(p, check); await upNext(p, Array(songs.prefix(5)), check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
+            if CommandLine.arguments.contains("queue") { p.volume = 0; p.start(songs[0], from: songs); await party(p, check); await upNext(p, Array(songs.prefix(5)), check); await browse(p, songs, check); await upNextList(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("midnight") { await midnight(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("ears") { await ears(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
             if CommandLine.arguments.contains("fresh") { await fresh(p, songs, check); say(bad == 0 ? "ALL PASSED" : "\(bad) FAILED"); return }
@@ -226,7 +226,7 @@ enum PhoneTest {
             var x = 0.0, y = 0.0; for i in 2400..<9600 { let a = 2 * .pi * hz * (at + Double(i) / 48000); x += Double(left[i]) * sin(a); y += Double(left[i]) * cos(a) }; return (x * x + y * y).squareRoot() / 3600
         }
         let before = strength(0.5, 300), voice = strength(1.1, 300), beep = strength(1.2, 1000), after = strength(1.8, 300), quiet = strength(2.2, 1000)
-        check(abs(before - 0.3) < 0.01 && voice < 0.005 && abs(beep - 0.17) < 0.01 && abs(after - 0.3) < 0.01 && quiet < 0.002, "bleep covers the voice: \(voice) of \(before), beep \(beep), then \(after) and \(quiet)")
+        check(abs(before - 0.3) < 0.01 && abs(voice - 0.06) < 0.01 && abs(beep - 0.07) < 0.01 && abs(after - 0.3) < 0.01 && quiet < 0.002, "bleep covers the voice: \(voice) of \(before), beep \(beep), then \(after) and \(quiet)")
         // The mark in the file itself
         func box(_ n: String, _ d: Data) -> Data { var x = Data(withUnsafeBytes(of: UInt32(d.count + 8).bigEndian) { Array($0) }); x += Data(n.utf8); return x + d }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("rated.m4a"), value = box("data", Data([0, 0, 0, 21, 0, 0, 0, 0, 1]))
@@ -282,6 +282,19 @@ enum PhoneTest {
         p.shuffle = true; check(!p.queue.contains { $0.song == doomed.song }, "queue: a removed song stays away when shuffling"); p.shuffle = false
         p.removeQueued([p.queue[p.place].id]); check(p.queue.count == few.count - 1, "queue: the song that's playing can't be removed"); let ids = p.upNext.map(\.id); p.reorderUpNext(ids.reversed()); check(p.upNext.map(\.id) == ids.reversed(), "queue: reorder")
     }
+    // Scrolling in the lyrics while the song goes on
+    static func browse(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
+        func find(_ v: UIView) -> UIScrollView? { if let s = v as? UIScrollView, !(v is UICollectionView), s.contentSize.height > s.bounds.height + 60, s.bounds.height > 150 { return s }; for x in v.subviews.reversed() { if let s = find(x) { return s } }; return nil }
+        let post = NotificationCenter.default; p.volume = 0; p.repeats = .one; p.start(songs.first { $0.url.lastPathComponent.hasPrefix("11") }!, from: songs)
+        post.post(name: openPlayer, object: nil); await wait(1.5); post.post(name: show, object: "Lyrics"); await wait(1.5); p.seek(0.2); await wait(1)
+        guard var c = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first(where: \.isKeyWindow)?.rootViewController else { return }
+        while let n = c.presentedViewController { c = n }
+        guard let v = find(c.view) else { check(false, "scrolling: no lyrics on the screen"); return }
+        post.post(name: show, object: "finger down"); await wait(0.2); v.setContentOffset(CGPoint(x: 0, y: 130), animated: false); await wait(0.4); let at = v.contentOffset.y, line = p.lyricIndex
+        await wait(7.5); p.readLyrics(); await wait(0.8); check(abs(v.contentOffset.y - at) < 1 && at > 50 && p.lyricIndex > line, "scrolling: stays at \(Int(at)) while the finger is down, now \(Int(v.contentOffset.y)), the song went on from line \(line) to \(p.lyricIndex)")
+        post.post(name: show, object: "finger up"); await wait(4); check(abs(v.contentOffset.y - at) < 1, "scrolling: and for a while after that"); await wait(5.5); let back = v.contentOffset.y; check(abs(back - at) > 5, "scrolling: then it goes back to the song: \(Int(back))")
+        p.repeats = .off; post.post(name: show, object: "Cover"); post.post(name: closePlayer, object: nil); await wait(1)
+    }
     static func upNextList(_ p: Player, _ songs: [Song], _ check: @MainActor (Bool, String) -> Void) async {
         p.volume = 0; p.shuffle = false; p.repeats = .one; p.start(songs.first { $0.url.lastPathComponent.hasPrefix("11") }!, from: songs.filter { !$0.unreadable })
         NotificationCenter.default.post(name: openPlayer, object: nil); await wait(2); NotificationCenter.default.post(name: show, object: "queue"); await wait(1.5); let calm = QueueList.drawn; await wait(3); check(p.playing && QueueList.drawn - calm <= 1, "queue: the list stays still while music plays, drawn \(QueueList.drawn - calm) times in 3 seconds")
@@ -325,7 +338,10 @@ enum PhoneTest {
         }
         // And in the app itself
         UserDefaults.standard.set(true, forKey: "tune lyrics"); p.volume = 0; p.repeats = .one; p.start(song, from: [song])
-        for _ in 0..<400 where Ears.shared.heard(song) == nil { await wait(0.5) }
+        let started = Date(); for _ in 0..<800 where Ears.shared.heard(song) == nil { await wait(0.25) }
+        let quick = Date().timeIntervalSince(started), part = Ears.shared.heard(song), some = part?.lines.prefix { !$0.isEmpty }.count ?? 0; var first = p.lyrics ?? []; first = Array(first.prefix(some))
+        check(part?.part == true && some >= 1 && some < 8 && off(first).mean < 0.1, "ears: the first \(some) lines are ready after \(Int(quick)) s: \(text(off(first)))")
+        for _ in 0..<400 where Ears.shared.heard(song)?.part == true { await wait(0.5) }; say("ears: the whole song took \(Int(Date().timeIntervalSince(started))) s")
         let now = p.lyrics ?? []; check(Ears.shared.heard(song) != nil && now.first?.tuned == true && off(now).mean < before.mean * 0.5, "ears: the lyrics on the screen move by themselves: \(text(off(now)))")
         // The same song with a longer intro, like an Atmos version: the intro is measured first, and then it listens in the right place
         if var late = songs.first(where: { $0.url.lastPathComponent.hasPrefix("21") }) {

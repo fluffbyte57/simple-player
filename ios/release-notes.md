@@ -1,6 +1,13 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.7**
+**New in 1.9.8**
+- **The beep is softer.** It's less than half as loud, it fades in and out, and the singer gets quieter under it instead of being cut out.
+- **Lyrics are on time from the first line.** The app used to listen to the whole song before it used any of it. Now the beginning is ready after a few seconds.
+- **Scrolling in the lyrics doesn't throw you back any more** while your finger is moving. They go back to the line being sung after 7 seconds of rest, or when you tap a line.
+- The check of Atmos intros in the background gets to the end now, also when you open and close the app a lot.
+- No more black stripes next to a sealed time capsule.
+
+**From 1.9.7**
 - **Drop at midnight:** on December 31, play a song, tap **... > Drop at midnight** and pick the moment that should hit when the new year begins. The app starts the song just in time. Keep it open.
 - **A countdown** in the last minute of the year, and then the confetti.
 - **Time capsule,** in Replay: put a song and a note away until December 31. The cat sits on it, and you can't read it before that.

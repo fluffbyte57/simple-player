@@ -10,7 +10,7 @@ final class Timing: ObservableObject {
     @Published private var saved = Saved() { didSet { try? JSONEncoder().encode(saved).write(to: file, options: .atomic) } }
     private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("lyric-times.json")
     private weak var player: Player?
-    private var work: Task<Void, Never>?
+    private var work: Task<Void, Never>?, later: [Song]?
     var changed: (() -> Void)?
 
     init() {
@@ -45,9 +45,11 @@ final class Timing: ObservableObject {
 
     // Goes through the Atmos songs one by one while nothing else needs the power. What's playing comes first.
     func look(_ songs: [Song]) {
-        work?.cancel()
+        // One round at a time. Starting over whenever the app is opened would never get to the end.
+        if work != nil { later = songs; return }
         let known = saved.found, now = player?.current
         work = Task(priority: .utility) {
+            defer { work = nil; if let l = later { later = nil; look(l) } }
             let todo = await Task.detached(priority: .utility) { () -> [(Song, Song, String)] in
                 (songs.filter { $0 == now } + songs.filter { $0 != now }).filter { $0.atmos == true }.compactMap { s in
                     guard let t = Timing.twin(s, songs) else { return nil }

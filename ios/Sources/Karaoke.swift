@@ -18,6 +18,8 @@ final class Backing: @unchecked Sendable {
         let n = max(0, Int((length + 1) * Unmix.rate))
         parts = [Int16](repeating: 0, count: n * 4); done = [Bool](repeating: false, count: n / step + 1); blend = 0
     }
+    static let beep: Float = 0.07                           // how loud; it was 0.17
+    static let dip: Float = 0.8                             // how much of the singer goes under it: a fifth stays, so it doesn't feel like a hole
     func clear() { lock.lock(); parts = []; done = []; lock.unlock() }
     // -1 is only the music, 1 is only the voice, and in the middle it's the whole song
     func balance(_ x: Double) { lock.lock(); levels = (Float(min(1, 1 - x)), Float(min(1, 1 + x))); lock.unlock() }
@@ -55,7 +57,7 @@ final class Backing: @unchecked Sendable {
         let k = Unmix.rate / format.mSampleRate, slope = Float(1 / (0.06 * format.mSampleRate)), first = start * Unmix.rate, all = (0..<channels).compactMap(channel)
         guard !all.isEmpty else { return }
         let (music, voice) = levels, rate = format.mSampleRate, until = start + Double(frames) / rate
-        let near = bleeps.filter { $0.upperBound >= start && $0.lowerBound <= until }, quick = Float(1 / (0.006 * rate))
+        let near = bleeps.filter { $0.upperBound >= start && $0.lowerBound <= until }, quick = Float(1 / (0.035 * rate))         // gently in and out, a hard edge hurts
         guard !near.isEmpty || hush > 0 || blend > 0 || !done.isEmpty else { return }
         parts.withUnsafeBufferPointer { m in
             for i in 0..<frames {
@@ -64,19 +66,20 @@ final class Backing: @unchecked Sendable {
                 let t = start + Double(i) / rate
                 if !near.isEmpty || hush > 0 { hush += max(-quick, min(quick, (near.contains { $0.contains(t) } ? 1 : 0) - hush)) }
                 guard blend > 0 || hush > 0 else { continue }
-                // The classic beep. Not needed when karaoke has already taken the whole voice out.
-                let beep = hush > 0 ? Float(sin(2 * .pi * 1000 * t)) * 0.17 * hush * (1 - blend + (voice > 0 ? blend : 0)) : 0
+                // The classic beep, soft. Not needed when karaoke has already taken the whole voice out.
+                let ease = hush * hush * (3 - 2 * hush), dip = ease * Backing.dip
+                let beep = hush > 0 ? Float(sin(2 * .pi * 1000 * t)) * Backing.beep * ease * (1 - blend + (voice > 0 ? blend : 0)) : 0
                 // Singers are in the middle; what's different between left and right is mostly music, so that can stay
                 let wide = all.count > 1 ? (all[0].0[i * all[0].1] - all[1].0[i * all[1].1]) * 0.6 : 0
                 for c in all.indices {
                     let (p, gap) = all[c]
                     var o = p[i * gap]
-                    if hush > 0 { o = o * (1 - hush) + (c == 0 ? wide : c == 1 ? -wide : c == 2 ? 0 : o * 0.35) * hush }
+                    if hush > 0 { o = o * (1 - dip) + (c == 0 ? wide : c == 1 ? -wide : c == 2 ? 0 : o * 0.35) * dip }
                     var v = o * (1 - blend)
                     if c < 2, (j + 1) * 4 + 3 < m.count {
                         let part = Float(x - Double(j))
                         func at(_ k: Int) -> Float { let a = Float(m[j * 4 + k]); return a + (Float(m[(j + 1) * 4 + k]) - a) * part }
-                        v += (at(c) * music + at(c + 2) * voice * (1 - hush)) / 32767 * blend
+                        v += (at(c) * music + at(c + 2) * voice * (1 - dip)) / 32767 * blend
                     }
                     if c < 2 { v += beep }
                     p[i * gap] = v

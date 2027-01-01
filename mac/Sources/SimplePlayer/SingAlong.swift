@@ -46,7 +46,9 @@ private struct SungList: View {
     let seek: (Double) -> Void
     let held: ((Int) -> Void)?
     @State private var browsing = false             // scrolled by hand, so don't jump away
+    @State private var moving = false               // the finger, or the swing after it
     @State private var touched = 0
+    private static let patience = 7.0               // seconds of rest before it goes back to the line being sung
 
     init(lines: [LyricLine], time: Double, playing: Bool, size: CGFloat, clock: @escaping () -> Double, seek: @escaping (Double) -> Void, held: ((Int) -> Void)?) {
         parts = Part.of(lines); timed = lines.contains { $0.time != nil }
@@ -72,15 +74,19 @@ private struct SungList: View {
                 }.padding(.top, 14).padding(.bottom, timed ? 260 : 40)
             }
             .scrollIndicators(.never)
+            .modifier(ByHand { on in moving = on; browsing = true; touched += 1 })
             .mask { VStack(spacing: 0) { fade(.bottom).frame(height: 24); Color.black; fade(.top).frame(height: 70) } }
             .padding(.horizontal, -SungList.room)       // after the mask, or the mask cuts the extra room off again
-            .modifier(ByHand { browsing = true; touched += 1 })
             .task(id: touched) {
-                guard touched > 0 else { return }
-                try? await Task.sleep(nanoseconds: 3_500_000_000)
-                guard !Task.isCancelled else { return }
+                // It only starts counting when the lyrics stand still
+                guard touched > 0, !moving else { return }
+                try? await Task.sleep(nanoseconds: UInt64(SungList.patience * 1e9))
+                guard !Task.isCancelled, !moving else { return }
                 browsing = false
             }
+            #if DEBUG && os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: PhoneTest.show)) { n in if let t = n.object as? String, t.hasPrefix("finger") { moving = t == "finger down"; browsing = true; touched += 1 } }
+            #endif
             .onChange(of: browsing) { b in if !b { follow(scroll, self.now) } }
             .onAppear { let n = now; DispatchQueue.main.async { if let n, n > 0 { scroll.scrollTo(parts[n].id, anchor: spot) } } }      // opened halfway through a song
             .onChange(of: now) { n in if !browsing { follow(scroll, n) } }
@@ -102,11 +108,19 @@ private struct SungList: View {
 }
 
 private struct ByHand: ViewModifier {
-    let action: () -> Void
-    init(_ action: @escaping () -> Void) { self.action = action }
+    let action: (Bool) -> Void                      // true while it's moving, false when it has come to rest
+    init(_ action: @escaping (Bool) -> Void) { self.action = action }
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, macOS 15.0, *) { content.onScrollPhaseChange { _, new in if new == .interacting || new == .decelerating { action() } } } else {
-            content.simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in action() })
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content.onScrollPhaseChange { old, new in
+                switch new {
+                case .interacting, .decelerating: action(true)
+                case .idle: if old == .interacting || old == .decelerating { action(false) }      // a tap isn't scrolling
+                default: break                      // it scrolls by itself
+                }
+            }
+        } else {
+            content.simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in action(true) }.onEnded { _ in action(false) })
         }
     }
 }

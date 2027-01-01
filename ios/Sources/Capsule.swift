@@ -50,7 +50,7 @@ struct CapsulePage: View {
                         ForEach(capsule.old) { i in Button { reading = i } label: { HStack { VStack(alignment: .leading, spacing: 1) { Text(i.title); Text("From \(i.sealed.formatted(date: .long, time: .omitted))").font(.subheadline).foregroundColor(.secondary) }; Spacer(); Image(systemName: "chevron.right").foregroundColor(.secondary) }.contentShape(Rectangle()) }.buttonStyle(.plain) }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
                 }
-            }.padding(20)
+            }.frame(maxWidth: .infinity).padding(20)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(0x17191D)).navigationTitle("Time capsule").navigationBarTitleDisplayMode(.inline)
