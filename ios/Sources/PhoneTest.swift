@@ -362,7 +362,7 @@ enum PhoneTest {
         let now = p.lyrics ?? []; check(Ears.shared.heard(song) != nil && now.first?.tuned == true && off(now).mean < before.mean * 0.5, "ears: the lyrics on the screen move by themselves: \(text(off(now)))")
         // The same song with a longer intro, like an Atmos version: the intro is measured first, and then it listens in the right place
         if var late = songs.first(where: { $0.url.lastPathComponent.hasPrefix("21") }) {
-            late.atmos = true; p.library[late.id] = late; p.start(late, from: [late]); for _ in 0..<400 where Ears.shared.heard(late) == nil || Timing.shared.found(late) == 0 { await wait(0.5) }
+            late.atmos = true; p.library[late.id] = late; p.start(late, from: [late]); for _ in 0..<600 where Ears.shared.heard(late).map({ $0.part == true }) ?? true || Timing.shared.found(late) == 0 { await wait(0.5) }
             let there = Timing.shared.lyrics(late) ?? [], shift = Timing.shared.found(late), moved = off(there.moved(-2.1)); check(abs(shift - 2.1) < 0.05 && there.first?.tuned == true && moved.mean < 0.12, "ears: an Atmos version with a longer intro, \(shift) s: \(text(moved))"); p.start(song, from: [song]); await wait(1)
         } else { check(false, "ears: no late song") }
         Timing.shared.nudge(song, 0.5); check(abs((Timing.shared.lyrics(song)?.first?.time ?? 0) - (now.first?.time ?? 0) - 0.5) < 0.01, "ears: and can still be moved by hand"); Timing.shared.nudge(song, nil)
