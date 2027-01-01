@@ -18,9 +18,8 @@
 - Pick **Photo**, take a picture in the app or choose one. It gets softer towards the words.
 - Two sliders: **Blur**, and **Album colors**, which leans the colors of your picture towards the cover. All the way left is off.
 
-**Up Next**
-- **Removing songs works properly now.** 1.9.0 removed the right song, but the list was still redrawn many times a second while music played, right under your finger. Now it stays still.
-- A removed song no longer comes back when you turn shuffle on or off (1.9.0).
+**Known problem**
+- **Up Next** can still feel jumpy when you swipe a song away while music plays. It removes the right song, but the list is still redrawn many times a second. I'm working on it for the next beta. Pausing the music first may help.
 
 **Install it from your computer** (a free Apple ID is enough)
 1. Download `SimplePlayer.ipa` below.

@@ -69,6 +69,7 @@ jobs:
             grep -qaE 'ALL PASSED|[0-9] FAILED' /tmp/test.txt && break; sleep 0.4
           done
           cp "$DATA/Documents/test-cards/"* /tmp/cards/ 2>/dev/null || true
+          grep -a 'QueueList:' /tmp/test.txt | sort | uniq -c || true
           grep -a TEST /tmp/test.txt || true; echo ---; grep -av TEST /tmp/test.txt | head -40 || true
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head; for f in ~/Library/Logs/DiagnosticReports/SimplePlayer*; do [ -f "$f" ] && head -c 3500 "$f"; done
           grep -qa 'ALL PASSED' /tmp/test.txt

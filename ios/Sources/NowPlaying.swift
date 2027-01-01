@@ -216,6 +216,7 @@ struct QueueList: View, Equatable {
     var body: some View {
         #if DEBUG
         let _ = QueueList.drawn += 1
+        let _ = CommandLine.arguments.contains("--selftest") ? Self._printChanges() : ()
         #endif
         List {
             ForEach(items) { q in
@@ -234,7 +235,7 @@ struct QueueList: View, Equatable {
         .listStyle(.plain).scrollContentBackground(.hidden)
         .overlay { if known && items.isEmpty { Text("Nothing queued.\nHold a song and choose Play Next or Play Last.").multilineTextAlignment(.center).foregroundColor(.secondary) } }
         .onAppear { items = player.upNext; known = true }
-        .onReceive(player.queueChanged) { now in if known, now.map(\.id) != items.map(\.id) { withAnimation { items = now } } }
+        .task { for await now in player.queueChanged.values where now.map(\.id) != items.map(\.id) { withAnimation { items = now } } }
     }
     #if DEBUG
     static var drawn = 0
