@@ -1,7 +1,20 @@
+import Accelerate
 import AVFoundation
 
 // A song's sound as plain numbers, in mono or with left and right taking turns. Nil when iOS can't unpack the file this way.
 enum Samples {
+    // Left and right taking turns become two rows, `count` long, beginning `skip` samples late; the rest is silence
+    static func sides(_ s: [Float], skip: Int, count: Int) -> [[Float]] {
+        var l = [Float](repeating: 0, count: count), r = l
+        let n = min(count - skip, s.count / 2)
+        guard n > 0 else { return [l, r] }
+        s.withUnsafeBufferPointer { p in l.withUnsafeMutableBufferPointer { a in r.withUnsafeMutableBufferPointer { b in
+            var two = DSPSplitComplex(realp: a.baseAddress! + skip, imagp: b.baseAddress! + skip)
+            p.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: n) { vDSP_ctoz($0, 2, &two, 1, vDSP_Length(n)) }
+        } } }
+        return [l, r]
+    }
+
     static func read(_ url: URL, from: Double = 0, length: Double? = nil, rate: Double, channels: Int = 1) async -> [Float]? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let reader = try? AVAssetReader(asset: asset) else { return nil }

@@ -18,7 +18,7 @@ final class Steady: NSObject, MXMetricManagerSubscriber {
         hidden.withLock { $0 = away }
         Ears.shared.rest(away); Timing.shared.rest(away)
         if let p = shared.player { p.away = away; if !away { Ears.shared.listen(p) } }
-        if away { Indexing.shared.stop(); Deep.forget(); Task { await Covers.shared.forget() }; Night.shared.ask() }
+        if away { Indexing.shared.stop(); Deep.forget(); Space.shared?.forget(); Task { await Covers.shared.forget() }; Night.shared.ask() }
     }
 
     // Between two songs there's a moment without sound, and an app without sound may be put to sleep. This asks for a few

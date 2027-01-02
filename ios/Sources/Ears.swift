@@ -83,6 +83,7 @@ final class Ears: ObservableObject {
             for s in songs { guard let self, !Task.isCancelled else { return }; await self.study(s, p) }
         }
     }
+    nonisolated static let quick = OSAllocatedUnfairLock(initialState: false)     // the whole library is being done, on the charger
     private(set) var jobs = 0                               // songs around the one that's playing are being looked after
     // Songs with lyrics that could be more exact
     func missing(_ songs: [Song]) async -> [Song] {
@@ -152,6 +153,14 @@ final class Ears: ObservableObject {
         return d.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
     }
 
+    // What's in the song but not in the music, left and right together
+    nonisolated static func voiceOnly(_ song: [[Float]], _ music: [[Float]], _ from: Int, _ count: Int) -> [Float] {
+        var out = [Float](repeating: 0, count: count), part = out, half: Float = 0.5; let n = vDSP_Length(count)
+        for c in 0..<2 { song[c].withUnsafeBufferPointer { a in music[c].withUnsafeBufferPointer { b in vDSP_vsub(b.baseAddress! + from, 1, a.baseAddress! + from, 1, &part, 1, n) } }; vDSP_vadd(part, 1, out, 1, &out, 1, n) }
+        vDSP_vsmul(out, 1, &half, &out, 1, n)
+        return out
+    }
+
     // Only the singer, in mono
     nonisolated static func voice(_ url: URL, _ length: Double, _ model: any VoiceRemover, keep name: String? = nil, _ early: (@Sendable ([Float], Double) async -> Void)? = nil) async -> [Float]? {
         let name = name.map { half(url, $0) }
@@ -165,16 +174,16 @@ final class Ears: ObservableObject {
             if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled { return nil }
             let began = Date(), from = i * model.step - model.edge, first = max(0, from)
             guard let s = await Samples.read(url, from: Double(first) / Unmix.rate, length: Double(model.chunk + from - first) / Unmix.rate, rate: Unmix.rate, channels: 2) else { if i > 0 { break }; return nil }
-            func side(_ c: Int) -> [Float] { (0..<model.chunk).map { let j = (from + $0 - first) * 2 + c; return from + $0 >= 0 && j < s.count ? s[j] : 0 } }
-            let song = [side(0), side(1)]
+            let song = Samples.sides(s, skip: first - from, count: model.chunk)
             guard let music = autoreleasepool(invoking: { try? model.run(song) }) else { return nil }
             #if DEBUG
             PhoneTest.say("ears: piece \(i) took \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
             #endif
-            for j in model.edge..<model.edge + model.step { out.append((song[0][j] - music[0][j] + song[1][j] - music[1][j]) / 2) }
+            out.append(contentsOf: voiceOnly(song, music, model.edge, model.step))
             i += 1
-            // Taking breaks, so the screen stays smooth and the iPhone cool
-            try? await Task.sleep(nanoseconds: UInt64(min(20, Date().timeIntervalSince(began) * 0.5) * 1e9))
+            // Taking breaks, so the screen stays smooth and the iPhone cool. Shorter ones on the charger, as long as it isn't warm.
+            let rest = quick.withLock { $0 } && ProcessInfo.processInfo.thermalState == .nominal ? 0.15 : 0.5
+            try? await Task.sleep(nanoseconds: UInt64(min(20, Date().timeIntervalSince(began) * rest) * 1e9))
             if let early, !Task.isCancelled, [3, 6, 12, 22].contains(i) { await early(out, Double(out.count) / Unmix.rate) }
         }
         return out

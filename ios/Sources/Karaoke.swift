@@ -269,8 +269,7 @@ final class Karaoke: ObservableObject {
     nonisolated static func piece(_ i: Int, _ url: URL, _ model: any VoiceRemover, _ backing: Backing) async -> Bool {
         let from = i * model.step - model.edge, first = max(0, from)
         guard let s = await Samples.read(url, from: Double(first) / Unmix.rate, length: Double(model.chunk + from - first) / Unmix.rate, rate: Unmix.rate, channels: 2) else { return i > 0 }
-        func side(_ c: Int) -> [Float] { (0..<model.chunk).map { let j = (from + $0 - first) * 2 + c; return from + $0 >= 0 && j < s.count ? s[j] : 0 } }
-        let song = [side(0), side(1)], new = model.edge..<model.edge + model.step
+        let song = Samples.sides(s, skip: first - from, count: model.chunk), new = model.edge..<model.edge + model.step
         guard let out = try? model.run(song) else { return false }
         backing.fill(i, song: song.map { $0[new] }, music: out.map { $0[new] })
         return true

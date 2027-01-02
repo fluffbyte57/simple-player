@@ -195,11 +195,31 @@ enum Deep {
         return out
     }
 
+    static var guided = false                               // being tried out in the self test
+    // The depth takes over the edges of the picture itself (a guided filter), so a thin rope is near or far as a whole
+    private static func follow(_ d: [Float], _ px: [UInt8], _ w: Int, _ h: Int, _ r: Int = 7, _ eps: Float = 0.0012) -> [Float] {
+        let n = w * h, size = r * 2 + 1, box = [Float](repeating: 1 / Float(size), count: size)
+        func mean(_ a: [Float]) -> [Float] {
+            var a = a, out = a
+            a.withUnsafeMutableBytes { p in out.withUnsafeMutableBytes { q in
+                var i = vImage_Buffer(data: p.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), e = vImage_Buffer(data: q.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
+                vImageSepConvolve_PlanarF(&i, &e, nil, 0, 0, box, UInt32(size), box, UInt32(size), 0, 0, vImage_Flags(kvImageEdgeExtend))
+            } }
+            return out
+        }
+        let g = (0..<n).map { (Float(px[$0 * 4]) * 0.3 + Float(px[$0 * 4 + 1]) * 0.59 + Float(px[$0 * 4 + 2]) * 0.11) / 255 }
+        let mg = mean(g), md = mean(d), gg = mean(vDSP.multiply(g, g)), gd = mean(vDSP.multiply(g, d))
+        var a = [Float](repeating: 0, count: n), b = a
+        for i in 0..<n { a[i] = (gd[i] - mg[i] * md[i]) / (gg[i] - mg[i] * mg[i] + eps); b[i] = md[i] - a[i] * mg[i] }
+        let ma = mean(a), mb = mean(b)
+        return (0..<n).map { max(0, min(1, ma[$0] * g[$0] + mb[$0])) }
+    }
+
     static func layers(_ color: CGImage, _ depth: [Float], width w: Int = side, height h: Int = side) -> Layers {
         let px = bytes(color, w, h), calm = drawn(px)
         // Gaps in thin things like towers and branches are closed, so they move as one. Then everything in front gets a
         // slightly wider outline, so its edge isn't left behind. In a drawing there's hardly any depth to find.
-        let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
+        let closed = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), whole = guided ? follow(closed, px, w, h) : closed, near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
         // Mostly to the sides, because that's where it moves. Water or a floor gets further away upwards, and compared with
         // that it would look like something in front.
         // What's in front is cut out. Far pixels count most when the holes are filled.
@@ -372,7 +392,8 @@ final class Space {
     private var textures: CVMetalTextureCache?
 
     struct Scene { let color: MTLTexture, depth: MTLTexture, plate: MTLTexture, life: MTLTexture, lives: Bool }
-    private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float, push: Float, time: Float, lives: Float }
+    private struct Look { var shift: SIMD2<Float>, zoom: Float, focus: Float, push: Float, time: Float, lives: Float, least: Float }
+    static var least: Float = 4                             // the self test turns it up to compare
 
     private init?() {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let l = try? d.makeLibrary(source: Space.code, options: nil) else { return nil }
@@ -390,7 +411,7 @@ final class Space {
     #include <metal_stdlib>
     using namespace metal;
     struct Dot { float4 at [[position]]; float2 uv; };
-    struct Look { float2 shift; float zoom; float focus; float push; float time; float lives; };
+    struct Look { float2 shift; float zoom; float focus; float push; float time; float lives; float least; };
     vertex Dot corner(uint i [[vertex_id]]) { float2 p = float2((i << 1) & 2, i & 2); Dot d; d.at = float4(p * 2 - 1, 0, 1); d.uv = float2(p.x, 1 - p.y); return d; }
     // Movement for what can move. `time` goes from 0 to 1 and everything is back where it began.
     float3 alive(float2 q, float near, float time, texture2d<float> color, texture2d<float> life) {
@@ -423,11 +444,12 @@ final class Space {
         }
         return c;
     }
-    float3 see(float2 at, float2 shift, float zoom, float focus, float push, float time, float lives, texture2d<float> color, texture2d<float> depth, texture2d<float> plate, texture2d<float> life) {
+    float3 see(float2 at, float2 shift, float zoom, float focus, float push, float time, float lives, float least, texture2d<float> color, texture2d<float> depth, texture2d<float> plate, texture2d<float> life) {
         constexpr sampler s(filter::linear, address::mirrored_repeat);
         float2 uv = (at - 0.5) / zoom + 0.5;
         shift += (uv - 0.5) * push;                             // closer: near things grow more than far ones
-        const int steps = 32;
+        // One step for every dot and a half that something can move. A cover that hardly moves needs only a few.
+        int steps = int(clamp(ceil(length(shift) * 512 / 1.5), least, 34.0));
         float last = 1, level = 1, d = 0;
         for (int i = 0; i <= steps; i++) {
             level = 1 - float(i) / steps;
@@ -452,7 +474,7 @@ final class Space {
         return mix(front, back, smoothstep(0.05, 0.12, over));
     }
     fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> life [[texture(4)]]) {
-        return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, color, depth, plate, life), 1);
+        return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, l.least, color, depth, plate, life), 1);
     }
 
     // The whole lock screen at once. Counted from the bottom, like the drawing in LockArt that it has to match.
@@ -466,7 +488,7 @@ final class Space {
     float fade(float x) { x = min(x, 1 - x); return x < 0.05 ? 0.35 * x / 0.05 : x < 0.12 ? mix(0.35, 0.8, (x - 0.05) / 0.07) : x < 0.2 ? mix(0.8, 1.0, (x - 0.12) / 0.08) : 1; }
     fragment float4 lockscreen(Dot in [[stage_in]], constant Lock &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> soft [[texture(3)]], texture2d<float> life [[texture(4)]]) {
         float w = l.size.x, h = l.size.y, v = 1 - in.uv.y, a = l.turn;
-        if (l.wide) return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, color, depth, plate, life) * (1 - steps5(v, float4(0.22, 0.5, 0.78, 0), float4(0.5, 0.1, 0, 0.06), 0.34)), 1);
+        if (l.wide) return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, 4, color, depth, plate, life) * (1 - steps5(v, float4(0.22, 0.5, 0.78, 0), float4(0.5, 0.1, 0, 0.06), 0.34)), 1);
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         float2 p = float2(in.uv.x * w, v * h), c = p - float2(w / 2 + sin(a) * w * 0.06, h / 2 + cos(a) * h * 0.05);
         float r = sin(a) * 0.16, side = h * (1.42 + 0.06 * cos(a));
@@ -474,7 +496,7 @@ final class Space {
         float3 out = soft.sample(s, float2(q.x + 0.5, 0.5 - q.y)).rgb * (1 - steps5(v, float4(0.25, 0.5, 0.75, 0), float4(0.55, 0.12, 0, 0.1), 0.42));
         float size = l.box * (1 + 0.018 * sin(a));
         float2 b = (p - float2((w - size) / 2, (h - size) / 2 + h * 0.02)) / size;
-        if (all(b > 0) && all(b < 1)) out = mix(out, see(float2(b.x, 1 - b.y), l.shift, l.zoom, l.focus, l.push, l.time, l.lives, color, depth, plate, life), fade(b.x) * fade(b.y));
+        if (all(b > 0) && all(b < 1)) out = mix(out, see(float2(b.x, 1 - b.y), l.shift, l.zoom, l.focus, l.push, l.time, l.lives, 4, color, depth, plate, life), fade(b.x) * fade(b.y));
         return float4(out, 1);
     }
     """
@@ -489,9 +511,20 @@ final class Space {
         guard let f = l.life.flatMap({ texture($0, l.width, l.height, .rgba8Unorm, 4) }) ?? texture([0, 0, 0, 0], 1, 1, .rgba8Unorm, 4) else { return nil }
         return Scene(color: c, depth: d, plate: p, life: f, lives: l.life != nil)
     }
+    // The last few covers stay ready, for going back a song or opening the player again
+    private final class Box { let scene: Scene; init(_ s: Scene) { scene = s } }
+    private let kept: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 4; return c }()
+    func forget() { kept.removeAllObjects() }
+    func ready(_ cover: UIImage) -> Scene? {
+        guard let f = Deep.flat(cover, 1024) else { return nil }
+        let key = Deep.name(f) + (Deep.alive ? "-alive" : "") as NSString
+        if let b = kept.object(forKey: key) { return b.scene }
+        guard let l = Deep.make(cover), let s = scene(l) else { return nil }
+        kept.setObject(Box(s), forKey: key); return s
+    }
     func draw(_ s: Scene, _ shift: SIMD2<Float>, push: Float = 0, time: Double = 0, _ pass: MTLRenderPassDescriptor, _ b: MTLCommandBuffer) {
         guard let e = b.makeRenderCommandEncoder(descriptor: pass) else { return }
-        var l = Look(shift: shift, zoom: Space.zoom, focus: 0.4, push: push, time: Float(time), lives: s.lives ? 1 : 0)
+        var l = Look(shift: shift, zoom: Space.zoom, focus: 0.4, push: push, time: Float(time), lives: s.lives ? 1 : 0, least: Space.least)
         e.setRenderPipelineState(pipe); e.setFragmentBytes(&l, length: MemoryLayout<Look>.stride, index: 0)
         e.setFragmentTexture(s.color, index: 0); e.setFragmentTexture(s.depth, index: 1); e.setFragmentTexture(s.plate, index: 2); e.setFragmentTexture(s.life, index: 4)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
@@ -593,7 +626,7 @@ struct DeepCover: View {
     private func look() async {
         scene = nil
         guard on, !calm, !ProcessInfo.processInfo.isLowPowerModeEnabled, let c = player.cover, !Steady.away else { return }
-        let made = await Task.detached(priority: .userInitiated) { () -> Space.Scene? in guard let s = Space.shared, let l = Deep.make(c) else { return nil }; return s.scene(l) }.value
+        let made = await Task.detached(priority: .userInitiated) { Space.shared?.ready(c) }.value
         guard !Task.isCancelled, player.cover === c, let made, deep || made.lives else { return }
         number += 1; withAnimation(.easeInOut(duration: 0.5)) { scene = made }
     }

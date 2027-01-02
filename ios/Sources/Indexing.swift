@@ -64,6 +64,7 @@ final class Indexing: ObservableObject {
         guard !new.isEmpty, !Task.isCancelled else { return }
         lyrics = true; done = 0; total = new.count
         if !running { withAnimation { running = true }; Awake.keep("indexing", true) }
+        Ears.quick.withLock { $0 = true }; defer { Ears.quick.withLock { $0 = false } }
         for s in new {
             while !Ears.shared.knows(s) {
                 // Not next to karaoke, a 3D room or a song that's being listened to right now
