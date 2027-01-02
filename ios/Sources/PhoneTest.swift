@@ -432,6 +432,7 @@ enum PhoneTest {
         func time(_ n: Int = 3, _ f: () -> Void) -> Double { var best = Double.infinity; for _ in 0..<n { let t = Date(); f(); best = min(best, Date().timeIntervalSince(t)) }; return best * 1000 }
         func far(_ a: [Float], _ b: [Float]) -> Float { a.count == b.count ? zip(a, b).reduce(0) { max($0, abs($1.0 - $1.1)) } : .infinity }
         guard let u = Bundle.main.url(forResource: "karaoke", withExtension: "mlmodelc"), let m = try? Unmix(u) else { check(false, "speed: no model"); return }
+        func slowSide(_ s: [Float], _ c: Int, _ skip: Int, _ n: Int) -> [Float] { var out = [Float](repeating: 0, count: n); for i in skip..<n { let j = (i - skip) * 2 + c; if j < s.count { out[i] = s[j] } }; return out }
         var seed: UInt64 = 7; func noise() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(seed >> 40) / Float(1 << 23) - 1 }
         let sides = (0..<2).map { _ in (0..<m.chunk).map { _ in noise() * 0.4 } }; var a = [Float](), b = a, c = [[Float]](), d = c
         let t1 = time { a = m.beforeSlowly(sides) }, t2 = time { b = m.before(sides) }, t3 = time { c = m.afterSlowly(a) }, t4 = time { d = m.after(a) }
@@ -440,10 +441,12 @@ enum PhoneTest {
         check(t2 < t1 && t4 < t3, "speed: both ways are faster")
         let s = (0..<2 * m.chunk).map { _ in noise() }; var x = [[Float]](), y = x
         for (skip, have) in [(0, m.chunk), (m.edge, m.chunk), (0, 90_000)] {
-            let s = Array(s[..<(have * 2)]), t5 = time { x = (0..<2).map { c in (0..<m.chunk).map { let j = ($0 - skip) * 2 + c; return $0 >= skip && j < s.count ? s[j] : 0 } } }, t6 = time { y = Samples.sides(s, skip: skip, count: m.chunk) }
+            let s = Array(s[..<(have * 2)]), t5 = time { x = (0..<2).map { c in slowSide(s, c, skip, m.chunk) } }, t6 = time { y = Samples.sides(s, skip: skip, count: m.chunk) }
             check(x == y, "speed: left and right \(String(format: "%.1f ms, was %.1f", t6, t5))")
         }
-        let v = Ears.voiceOnly(sides, c, m.edge, m.step), w = (m.edge..<m.edge + m.step).map { (sides[0][$0] - c[0][$0] + sides[1][$0] - c[1][$0]) / 2 }; check(far(v, w) < 1e-5, "speed: only the voice, off by \(far(v, w))")
+        let v = Ears.voiceOnly(sides, c, m.edge, m.step); var w = [Float]()
+        for j in m.edge..<m.edge + m.step { let left: Float = sides[0][j] - c[0][j], right: Float = sides[1][j] - c[1][j]; w.append((left + right) / 2) }
+        check(far(v, w) < 1e-5, "speed: only the voice, off by \(far(v, w))")
         let all = time(1) { _ = try? m.run(sides) }; say("speed: one piece with the model \(Int(all)) ms here, \(Int(t2 + t4)) of it around the model, \(Int(t1 + t3)) before")
 
         // Covers: as few steps as the movement needs, and the picture stays the same
@@ -457,7 +460,7 @@ enum PhoneTest {
             var worst = 0.0, quick = 0.0, slow = 0.0
             for shift in [SIMD2<Float>(0.004, 0), [0.02, -0.01], [-0.045, 0.018], [0.075, -0.02]] {
                 var p1: CGImage?, p2: CGImage?; Space.least = 34; slow += time { p1 = space.picture(one, shift, push: 0.03, 800, 800) }; Space.least = 4; quick += time { p2 = space.picture(one, shift, push: 0.03, 800, 800) }
-                if let p1, let p2 { let q = Deep.bytes(p1, 400, 400), r = Deep.bytes(p2, 400, 400); worst = max(worst, Double((0..<q.count).filter { abs(Int(q[$0]) - Int(r[$0])) > 12 }.count) / Double(q.count) * 100) }
+                if let p1, let p2 { let q = Deep.bytes(p1, 400, 400), r = Deep.bytes(p2, 400, 400); var off = 0; for k in q.indices { let d = Int(q[k]) - Int(r[k]); if abs(d) > 12 { off += 1 } }; worst = max(worst, Double(off) * 100 / Double(q.count)) }
             }
             check(worst < 1.5, "speed: \(s.title): \(String(format: "layers %.0f ms, with edges followed %.0f; four pictures %.0f ms, was %.0f; %.2f%% of the dots differ at most", t7, t8, quick, slow, worst))")
             for (n, sh) in [("left", SIMD2<Float>(-0.075, 0.02)), ("right", [0.075, -0.02])] { save(space.picture(one, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-a-now"); save(space.picture(two, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-b-followed") }

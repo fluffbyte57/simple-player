@@ -207,12 +207,15 @@ enum Deep {
             } }
             return out
         }
-        let g = (0..<n).map { (Float(px[$0 * 4]) * 0.3 + Float(px[$0 * 4 + 1]) * 0.59 + Float(px[$0 * 4 + 2]) * 0.11) / 255 }
+        var g = [Float](repeating: 0, count: n)
+        for i in 0..<n { let red = Float(px[i * 4]) * 0.3, green = Float(px[i * 4 + 1]) * 0.59, blue = Float(px[i * 4 + 2]) * 0.11; g[i] = (red + green + blue) / 255 }
         let mg = mean(g), md = mean(d), gg = mean(vDSP.multiply(g, g)), gd = mean(vDSP.multiply(g, d))
         var a = [Float](repeating: 0, count: n), b = a
         for i in 0..<n { a[i] = (gd[i] - mg[i] * md[i]) / (gg[i] - mg[i] * mg[i] + eps); b[i] = md[i] - a[i] * mg[i] }
         let ma = mean(a), mb = mean(b)
-        return (0..<n).map { max(0, min(1, ma[$0] * g[$0] + mb[$0])) }
+        var out = [Float](repeating: 0, count: n)
+        for i in 0..<n { let v: Float = ma[i] * g[i] + mb[i]; out[i] = max(0, min(1, v)) }
+        return out
     }
 
     static func layers(_ color: CGImage, _ depth: [Float], width w: Int = side, height h: Int = side) -> Layers {
