@@ -557,7 +557,10 @@ final class Space {
         float3 front = lives > 0 ? alive(q, level, time, color, life) : color.sample(s, q).rgb;
         float pd = plate.sample(s, uv).a;
         for (int i = 0; i < 3; i++) pd = plate.sample(s, uv - shift * (pd - focus)).a;
-        float3 back = plate.sample(s, uv - shift * (pd - focus)).rgb;
+        float2 p = uv - shift * (pd - focus), there = depth.sample(s, p).rg;
+        // Where the cover itself shows the background, it's taken from there: that's sharper than what was filled in
+        float open = max(1 - there.g, 1 - smoothstep(0.03, 0.08, there.r - pd));
+        float3 back = mix(plate.sample(s, p).rgb, color.sample(s, p).rgb, open);
         return mix(back, front, (1 - smoothstep(0.05, 0.12, over)) * depth.sample(s, q).g);
     }
     fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> life [[texture(4)]]) {
