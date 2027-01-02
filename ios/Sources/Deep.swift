@@ -203,13 +203,13 @@ enum Deep {
     // No seams where something was uncovered. Brightness and colour flow in from what's really around the spot, like a skin
     // stretched over it. Only the fine texture of the filled-in piece goes on top, and never rougher than the background
     // next to it is: a smooth glow stays smooth, water keeps its waves. So a piece that doesn't fit can't show its edges.
-    private static func seamless(_ filled: [SIMD4<Float>], _ skin: [SIMD4<Float>], _ px: [UInt8], _ k: [Float], _ near: [Float], _ w: Int, _ h: Int) -> [SIMD4<Float>] {
+    private static func seamless(_ filled: [SIMD4<Float>], _ px: [UInt8], _ k: [Float], _ near: [Float], _ w: Int, _ h: Int) -> [SIMD4<Float>] {
         let n = w * h, holes = (0..<n).filter { k[$0] == 0 }
         guard !holes.isEmpty else { return filled }
         // The skin: every spot becomes the average of its neighbours, as long as they're behind as well
-        var smooth = skin
+        var smooth = filled
         smooth.withUnsafeMutableBufferPointer { s in
-            for round in 0..<26 {
+            for round in 0..<34 {
                 for z in 0..<holes.count {
                     let i = holes[round % 2 == 0 ? z : holes.count - 1 - z], x = i % w; var sum = SIMD4<Float>.zero, c: Float = 0
                     if x > 0, k[i - 1] == 0 || near[i - 1] < near[i] - 0.05 { sum += s[i - 1]; c += 1 }
@@ -257,27 +257,31 @@ enum Deep {
         let px = bytes(color, w, h), calm = drawn(px)
         // Gaps in thin things like towers and branches are closed, so they move as one. Then everything in front gets a
         // slightly wider outline, so its edge isn't left behind. In a drawing there's hardly any depth to find.
-        let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
+        let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, gaps ? 3 : 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
         // Mostly to the sides, because that's where it moves. Water or a floor gets further away upwards, and compared with
         // that it would look like something in front.
         // But what you see through those gaps is still background, and it has to stay there. `solid` says what really is in
         // front, `real` how far away things are without the gaps being closed.
         var real = near, solid = [UInt8](repeating: 255, count: w * h)
         if gaps {
-            let one = spread(depth, w, h, 1, near: true), two = spread(depth, w, h, 2, near: true)
+            let one = spread(depth, w, h, 2, near: true), two = spread(depth, w, h, 3, near: true)
             // What the background would look like there, from what's around
             var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
             for i in 0..<w * h where near[i] - far[i] <= 0.1 { let u = 1 - near[i], e = 0.002 + u * u * u * u; k[i] = e; c[i] = SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), 0) * e }
             let guess = fill(c, k, w, h)
+            // Thin struts and ropes are easily missed. But they have another colour than what's behind them.
+            var odd = [Float](repeating: 0, count: w * h)
+            for i in 0..<w * h where near[i] - far[i] > 0.1 {
+                let r = abs(Float(px[i * 4]) - guess[i].x), g = abs(Float(px[i * 4 + 1]) - guess[i].y), b = abs(Float(px[i * 4 + 2]) - guess[i].z)
+                odd[i] = max(0, min(1, (max(r, max(g, b)) - 26) / 26))
+            }
+            odd = spread(odd, w, h, 1, near: true)
             for i in 0..<w * h {
                 real[i] = min(near[i], 0.4 + (two[i] - 0.4) * (1 - calm))
                 let step = near[i] - far[i]; guard step > 0.1 else { continue }
                 let x = ((0.4 + (one[i] - 0.4) * (1 - calm)) - far[i]) / step; var a = max(0, min(1, (x - 0.35) / 0.3))
-                // Thin struts and ropes are easily missed. But they have another colour than what's behind them.
-                let r = abs(Float(px[i * 4]) - guess[i].x), g = abs(Float(px[i * 4 + 1]) - guess[i].y), b = abs(Float(px[i * 4 + 2]) - guess[i].z)
-                let other = max(0, min(1, (max(r, max(g, b)) - 26) / 26))
-                if other > a { a = other }
-                if other > 0.5 { real[i] = near[i] }
+                if odd[i] > a { a = odd[i] }
+                if odd[i] > 0.5 { real[i] = near[i] }
                 solid[i] = UInt8(a * a * (3 - 2 * a) * 255)
             }
         }
@@ -288,7 +292,7 @@ enum Deep {
             let hole = near[i] - far[i] > 0.1 && real[i] - far[i] > 0.5 * (near[i] - far[i]), u = 1 - real[i]
             k[i] = hole ? 0 : 0.002 + u * u * u * u; c[i] = v * k[i]
         }
-        var filled = fill(c, k, w, h); let skin = filled
+        var filled = fill(c, k, w, h)
         // Smooth colours look like a smear on water or grass. So every hidden dot takes over what's directly behind the edge of
         // the thing that hides it, left or right, as a mirror image: behind the cup is the spoon, and behind the spoon the
         // table. Mostly from the closer side. Where there's nothing, the smooth colour stays.
@@ -341,7 +345,7 @@ enum Deep {
                 }
             }
         }
-        if blend { filled = seamless(filled, skin, px, k, real, w, h) }
+        if blend { filled = seamless(filled, px, k, real, w, h) }
         #if DEBUG
         holes = k.map { $0 == 0 }
         #endif

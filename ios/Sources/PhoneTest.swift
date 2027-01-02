@@ -49,7 +49,7 @@ enum Flames {
         for _ in 0..<520 {
             let a = dice() * 2 * .pi, r = 0.21 * dice().squareRoot(), x = 0.47 + r * cos(a) * 1.25, y = 0.60 + r * sin(a) * 0.62, s = 0.012 + 0.02 * dice()
             c.saveGState(); c.translateBy(x: x * n, y: (1 - y) * n); c.rotate(by: dice() * 6); let p = dice(), q = dice()       // the same leaves in the picture and in its depth
-            c.setFillColor(depth ? CGColor(gray: 0.62 + 0.3 * p, alpha: 1) : CGColor(red: 0.25 + 0.5 * p, green: 0.3 + 0.3 * q, blue: 0.08, alpha: 1)); c.fillEllipse(in: CGRect(x: -s * n / 2, y: -s * n / 6, width: s * n, height: s * n / 3)); c.restoreGState()
+            c.setFillColor(depth ? CGColor(gray: 0.66 + 0.2 * (1 - r / 0.21), alpha: 1) : CGColor(red: 0.25 + 0.5 * p, green: 0.3 + 0.3 * q, blue: 0.08, alpha: 1)); c.fillEllipse(in: CGRect(x: -s * n / 2, y: -s * n / 6, width: s * n, height: s * n / 3)); c.restoreGState()
         }
     }
     static func draw(_ n: Int, depth: Bool) -> UIImage {
@@ -494,7 +494,7 @@ enum PhoneTest {
                 all += 1; var d = 0; for c in 0..<3 { d = max(d, abs(Int(l.plate[i * 4 + c]) - Int(l.plate[(i + 1) * 4 + c])), abs(Int(l.plate[i * 4 + c]) - Int(l.plate[(i + w) * 4 + c]))) }; if d > 14 { hard += 1 } } }
             return Double(hard) * 1000 / Double(max(1, all))
         }
-        var covers: [(String, UIImage, [Float]?)] = [("flames", Flames.draw(1000, depth: false), Flames.depth())]
+        var covers: [(String, UIImage, [Float]?)] = [("flames", Flames.draw(1000, depth: false), Flames.depth()), ("flames, seen by the model", Flames.draw(1000, depth: false), nil)]
         for s in songs where s.artist == "Deep Test" { if let c = await Library.cover(s.url) { covers.append((s.title, c, nil)) } }
         for (i, (title, cover, known)) in covers.enumerated() {
             guard let f = Deep.flat(cover, 1024), let depth = known ?? Deep.depth(f) else { check(false, "speed: no cover"); continue }
