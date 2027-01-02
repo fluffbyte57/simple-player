@@ -48,8 +48,8 @@ enum Flames {
         }
         for _ in 0..<520 {
             let a = dice() * 2 * .pi, r = 0.21 * dice().squareRoot(), x = 0.47 + r * cos(a) * 1.25, y = 0.60 + r * sin(a) * 0.62, s = 0.012 + 0.02 * dice()
-            c.saveGState(); c.translateBy(x: x * n, y: (1 - y) * n); c.rotate(by: dice() * 6)
-            c.setFillColor(depth ? CGColor(gray: 0.62 + 0.3 * dice(), alpha: 1) : CGColor(red: 0.25 + 0.5 * dice(), green: 0.3 + 0.3 * dice(), blue: 0.08, alpha: 1)); c.fillEllipse(in: CGRect(x: -s * n / 2, y: -s * n / 6, width: s * n, height: s * n / 3)); c.restoreGState()
+            c.saveGState(); c.translateBy(x: x * n, y: (1 - y) * n); c.rotate(by: dice() * 6); let p = dice(), q = dice()       // the same leaves in the picture and in its depth
+            c.setFillColor(depth ? CGColor(gray: 0.62 + 0.3 * p, alpha: 1) : CGColor(red: 0.25 + 0.5 * p, green: 0.3 + 0.3 * q, blue: 0.08, alpha: 1)); c.fillEllipse(in: CGRect(x: -s * n / 2, y: -s * n / 6, width: s * n, height: s * n / 3)); c.restoreGState()
         }
     }
     static func draw(_ n: Int, depth: Bool) -> UIImage {
