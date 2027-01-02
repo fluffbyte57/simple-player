@@ -221,22 +221,24 @@ enum Deep {
                 for y in 0..<h {
                     let row = y * w
                     for x in 0..<w where k[row + x] == 0 {
-                        let limit = near[row + x] - 0.1
                         var sum = SIMD4<Float>.zero, all: Float = 0
                         for way in [-1, 1] {
-                            var j = x + way, far = 1
-                            while far <= reach, j >= 0, j < w, near[row + j] >= limit { j += way; far += 1 }
-                            guard far <= reach, j >= 0, j < w else { continue }
-                            // Mirrored at the edge, as long as it's still behind
-                            var m = j + way * (far - 1); let edge = j
-                            let there = near[row + edge]
-                            func fits(_ m: Int) -> Bool { m >= 0 && m < w && near[row + m] < limit && abs(near[row + m] - there) <= 0.12 }
-                            if !fits(m) {
-                                // Not enough of it: what there is takes turns
-                                var n = 1; while n < far, fits(edge + way * n) { n += 1 }
-                                m = edge + way * ((far - 1) % n)
+                            var limit = near[row + x] - 0.1, j = x + way, found = -1, wide = 0
+                            func far(_ j: Int) -> Int { abs(j - x) }
+                            while j >= 0, j < w, far(j) <= reach {
+                                if near[row + j] >= limit { j += way; continue }
+                                // Down the slope to where it gets flat
+                                var n = 0; while n < 10, j + way * 2 >= 0, j + way * 2 < w, near[row + j + way * 2] < near[row + j] - 0.02 { j += way; n += 1 }
+                                // How wide is what's there? A narrow strip belongs to the thing itself, or is a rope: look further back
+                                let there = near[row + j]; var m = j; wide = 0
+                                while m >= 0, m < w, wide < 64, abs(near[row + m] - there) <= 0.1 { m += way; wide += 1 }
+                                if wide >= 14 || m < 0 || m >= w { found = j; break }
+                                limit = there - 0.06; j = m
                             }
-                            let i = (row + m) * 4, g = 1 / Float(far * far * far)
+                            guard found >= 0, wide > 0 else { continue }
+                            // Back and forth, like between two mirrors
+                            let d = far(found), t = (d - 1) % (2 * wide), m = found + way * (t < wide ? t : 2 * wide - 1 - t)
+                            let i = (row + m) * 4, g = 1 / Float(d * d * d)
                             let v = SIMD4<Float>(Float(px[i]), Float(px[i + 1]), Float(px[i + 2]), near[row + m] * 255)
                             sum += v * g; all += g
                         }
