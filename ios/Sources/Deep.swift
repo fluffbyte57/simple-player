@@ -195,7 +195,63 @@ enum Deep {
         return out
     }
 
-    static var behind = true                                // the self test turns it off to compare
+    static var behind = true, blend = true                  // the self test turns them off to compare
+    #if DEBUG
+    static var holes: [Bool] = []
+    #endif
+
+    // No seams where something was uncovered. Brightness and colour flow in from what's really around the spot, like a skin
+    // stretched over it. Only the fine texture of the filled-in piece goes on top, and never rougher than the background
+    // next to it is: a smooth glow stays smooth, water keeps its waves. So a piece that doesn't fit can't show its edges.
+    private static func seamless(_ filled: [SIMD4<Float>], _ skin: [SIMD4<Float>], _ px: [UInt8], _ k: [Float], _ near: [Float], _ w: Int, _ h: Int) -> [SIMD4<Float>] {
+        let n = w * h, holes = (0..<n).filter { k[$0] == 0 }
+        guard !holes.isEmpty else { return filled }
+        // The skin: every spot becomes the average of its neighbours, as long as they're behind as well
+        var smooth = skin
+        smooth.withUnsafeMutableBufferPointer { s in
+            for round in 0..<36 {
+                for z in 0..<holes.count {
+                    let i = holes[round % 2 == 0 ? z : holes.count - 1 - z], x = i % w; var sum = SIMD4<Float>.zero, c: Float = 0
+                    if x > 0, k[i - 1] == 0 || near[i - 1] < near[i] - 0.05 { sum += s[i - 1]; c += 1 }
+                    if x < w - 1, k[i + 1] == 0 || near[i + 1] < near[i] - 0.05 { sum += s[i + 1]; c += 1 }
+                    if i >= w, k[i - w] == 0 || near[i - w] < near[i] - 0.05 { sum += s[i - w]; c += 1 }
+                    if i < n - w, k[i + w] == 0 || near[i + w] < near[i] - 0.05 { sum += s[i + w]; c += 1 }
+                    if c > 0 { s[i] = sum / c }
+                }
+            }
+        }
+        // Texture is what's left when the soft version is taken away
+        func soft(_ a: [Float]) -> [Float] {
+            var a = a, out = a; let box = [Float](repeating: 1 / 13, count: 13)
+            a.withUnsafeMutableBytes { p in out.withUnsafeMutableBytes { q in
+                var i = vImage_Buffer(data: p.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), e = vImage_Buffer(data: q.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
+                vImageSepConvolve_PlanarF(&i, &e, nil, 0, 0, box, 13, box, 13, 0, 0, vImage_Flags(kvImageEdgeExtend))
+            } }
+            return out
+        }
+        var fine = [[Float]](), rough = [SIMD4<Float>](repeating: .zero, count: n), kr = [Float](repeating: 0, count: n)
+        for c in 0..<3 {
+            var all = [Float](repeating: 0, count: n)
+            for i in 0..<n { all[i] = k[i] == 0 ? filled[i][c] : Float(px[i * 4 + c]) }
+            let low = soft(all); fine.append(zip(all, low).map { $0 - $1 })
+        }
+        // How rough is the real background? Not measured right next to a hole, where the edge itself would count.
+        var mark = [Float](repeating: 0, count: n); for i in holes { mark[i] = 1 }
+        let close = spread(mark, w, h, 7, near: true)
+        for i in 0..<n where k[i] > 0 {
+            kr[i] = close[i] > 0 ? k[i] * 0.0005 : k[i]
+            let a = fine[0][i], b = fine[1][i], c = fine[2][i], e = close[i] > 0 ? Float(4) : (a * a + b * b + c * c) / 3
+            rough[i] = SIMD4<Float>(repeating: e) * kr[i]
+        }
+        let level = fill(rough, kr, w, h)
+        var out = filled
+        for i in holes {
+            let most = 1.5 * max(0, level[i].x).squareRoot() + 1
+            let d = SIMD4<Float>(fine[0][i], fine[1][i], fine[2][i], 0), big = max(abs(d.x), max(abs(d.y), abs(d.z)))
+            out[i] = smooth[i] + d * (big > most ? most / big : 1)
+        }
+        return out
+    }
 
     static func layers(_ color: CGImage, _ depth: [Float], width w: Int = side, height h: Int = side) -> Layers {
         let px = bytes(color, w, h), calm = drawn(px)
@@ -211,7 +267,7 @@ enum Deep {
             let hole = near[i] - far[i] > 0.1, u = 1 - near[i]
             k[i] = hole ? 0 : 0.002 + u * u * u * u; c[i] = v * k[i]
         }
-        var filled = fill(c, k, w, h)
+        var filled = fill(c, k, w, h); let skin = filled
         // Smooth colours look like a smear on water or grass. So every hidden dot takes over what's directly behind the edge of
         // the thing that hides it, left or right, as a mirror image: behind the cup is the spoon, and behind the spoon the
         // table. Mostly from the closer side. Where there's nothing, the smooth colour stays.
@@ -264,6 +320,10 @@ enum Deep {
                 }
             }
         }
+        if blend { filled = seamless(filled, skin, px, k, near, w, h) }
+        #if DEBUG
+        holes = k.map { $0 == 0 }
+        #endif
         var plate = [UInt8](repeating: 255, count: w * h * 4)
         for i in 0..<w * h {
             let hole = near[i] - far[i] > 0.1

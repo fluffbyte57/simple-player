@@ -35,6 +35,38 @@ private final class Halves: VoiceRemover, @unchecked Sendable {
     func run(_ sides: [[Float]]) throws -> [[Float]] { usleep(150_000); runs.withLock { $0 += 1 }; return sides.map { $0.map { $0 * 0.5 } } }
 }
 
+// A made-up cover with everything that's hard: flames in front of a glow and smoke, and a bush
+enum Flames {
+    private static func shapes(_ c: CGContext, _ n: Double, _ depth: Bool) {
+        var seed: UInt64 = 11; func dice() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 40) / Double(1 << 24) }
+        for (x, top, wide, lean) in [(0.33, 0.20, 0.05, 0.05), (0.50, 0.10, 0.06, -0.03), (0.60, 0.22, 0.045, 0.03), (0.44, 0.33, 0.03, 0.01)] {
+            for (k, color) in [(1.0, CGColor(red: 1, green: 0.55, blue: 0.12, alpha: 1)), (0.6, CGColor(red: 1, green: 0.95, blue: 0.75, alpha: 1))] {
+                let p = CGMutablePath(); var left: [CGPoint] = [], right: [CGPoint] = []
+                for i in 0...30 { let t = Double(i) / 30, y = top + (0.56 - top) * t, m = x + lean * sin(t * 5) * (1 - t), w = wide * k * (0.12 + t) * (1 + 0.25 * sin(t * 17)); left.append(CGPoint(x: (m - w / 2) * n, y: (1 - y) * n)); right.append(CGPoint(x: (m + w / 2) * n, y: (1 - y) * n)) }
+                p.addLines(between: left + right.reversed()); p.closeSubpath(); c.addPath(p); c.setFillColor(depth ? CGColor(gray: 0.72, alpha: 1) : color); c.fillPath()
+            }
+        }
+        for _ in 0..<520 {
+            let a = dice() * 2 * .pi, r = 0.21 * dice().squareRoot(), x = 0.47 + r * cos(a) * 1.25, y = 0.60 + r * sin(a) * 0.62, s = 0.012 + 0.02 * dice()
+            c.saveGState(); c.translateBy(x: x * n, y: (1 - y) * n); c.rotate(by: dice() * 6)
+            c.setFillColor(depth ? CGColor(gray: 0.62 + 0.3 * dice(), alpha: 1) : CGColor(red: 0.25 + 0.5 * dice(), green: 0.3 + 0.3 * dice(), blue: 0.08, alpha: 1)); c.fillEllipse(in: CGRect(x: -s * n / 2, y: -s * n / 6, width: s * n, height: s * n / 3)); c.restoreGState()
+        }
+    }
+    static func draw(_ n: Int, depth: Bool) -> UIImage {
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: n, height: n), format: f).image { r in
+            let c = r.cgContext, N = Double(n); c.translateBy(x: 0, y: N); c.scaleBy(x: 1, y: -1); c.setFillColor(CGColor(gray: 0.04, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: n, height: n))
+            if !depth {
+                func glow(_ x: Double, _ y: Double, _ s: Double, _ k: [CGColor]) { c.drawRadialGradient(CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: k as CFArray, locations: nil)!, startCenter: CGPoint(x: x * N, y: (1 - y) * N), startRadius: 0, endCenter: CGPoint(x: x * N, y: (1 - y) * N), endRadius: s * N, options: []) }
+                glow(0.14, 0.38, 0.34, [CGColor(red: 0.24, green: 0.26, blue: 0.36, alpha: 1), CGColor(red: 0.04, green: 0.04, blue: 0.06, alpha: 0)])
+                glow(0.52, 0.36, 0.36, [CGColor(red: 0.62, green: 0.27, blue: 0.07, alpha: 0.95), CGColor(red: 0.2, green: 0.06, blue: 0.02, alpha: 0)])
+            }
+            shapes(c, N, depth)
+        }
+    }
+    static func depth() -> [Float]? { draw(512, depth: true).cgImage.map { let b = Deep.bytes($0, 512, 512); return (0..<512 * 512).map { Float(b[$0 * 4]) / 255 } } }
+}
+
 @_silgen_name("proc_pid_rusage") private func processUsage(_ pid: Int32, _ flavor: Int32, _ out: UnsafeMutableRawPointer) -> Int32
 
 @MainActor
@@ -454,17 +486,34 @@ enum PhoneTest {
         let out = Playlist.music.appendingPathComponent("test-cards"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         guard let space = Space.shared else { check(false, "speed: no graphics chip"); return }
         func save(_ c: CGImage?, _ n: String) { if let c { try? UIImage(cgImage: c).jpegData(compressionQuality: 0.88)?.write(to: out.appendingPathComponent(n + ".jpg")) } }
-        for (i, s) in songs.filter({ $0.artist == "Deep Test" }).enumerated() {
-            guard let cover = await Library.cover(s.url), let f = Deep.flat(cover, 1024), let depth = Deep.depth(f) else { check(false, "speed: no cover"); continue }
-            var l: Deep.Layers?; Deep.behind = false; let t8 = time { l = Deep.layers(f, depth) }; Deep.behind = true; var g: Deep.Layers?; let t7 = time { g = Deep.layers(f, depth) }
-            guard let l, let g, let one = space.scene(l), let two = space.scene(g) else { check(false, "speed: no scene"); continue }
+        // How much a filled spot jumps at its border, compared with the real background right next to it
+        func seam(_ l: Deep.Layers) -> Double {
+            let px = Deep.bytes(l.color, l.width, l.height), w = l.width; var jump = 0.0, usual = 0.0
+            for y in 1..<l.height - 1 { for x in 3..<w - 3 { let i = y * w + x; guard Deep.holes[i] else { continue }
+                for way in [-1, 1] where !Deep.holes[i + way] && !Deep.holes[i + 2 * way] && Int(l.depth[i + way]) < Int(l.depth[i]) - 25 {
+                    for c in 0..<3 { jump += Double(abs(Int(l.plate[i * 4 + c]) - Int(px[(i + way) * 4 + c]))); usual += Double(abs(Int(px[(i + way) * 4 + c]) - Int(px[(i + 2 * way) * 4 + c]))) }
+                } } }
+            return jump / max(1, usual)
+        }
+        var all: [(String, UIImage, [Float]?)] = [("flames", Flames.draw(1000, depth: false), Flames.depth())]
+        for s in songs where s.artist == "Deep Test" { if let c = await Library.cover(s.url) { all.append((s.title, c, nil)) } }
+        for (i, (title, cover, known)) in all.enumerated() {
+            guard let f = Deep.flat(cover, 1024), let depth = known ?? Deep.depth(f) else { check(false, "speed: no cover"); continue }
+            var l: Deep.Layers?, g: Deep.Layers?, seams = [Double]()
+            for (n, (b, m)) in [(false, false), (true, false), (false, true), (true, true)].enumerated() {
+                Deep.behind = b; Deep.blend = m; guard let k = Optional(Deep.layers(f, depth)), let sc = space.scene(k) else { continue }
+                seams.append(seam(k)); if n == 0 { l = k }; if n == 3 { g = k }
+                for (side, sh) in [("left", SIMD2<Float>(-0.06, 0.015)), ("right", [0.06, -0.015])] { save(space.picture(sc, sh, push: 0.05, 900, 900), "way-\(i)-\(side)-\(n)") }
+            }
+            Deep.behind = false; Deep.blend = false; let t8 = time { _ = Deep.layers(f, depth) }; Deep.behind = true; Deep.blend = true; let t7 = time { _ = Deep.layers(f, depth) }
+            say("speed: seams in \(title), as often as usual next to it: \(seams.map { String(format: "%.2f", $0) }.joined(separator: ", "))")
+            guard let l, g != nil, let one = space.scene(l) else { check(false, "speed: no scene"); continue }
             var worst = 0.0, quick = 0.0, slow = 0.0
             for shift in [SIMD2<Float>(0.004, 0), [0.02, -0.01], [-0.045, 0.018], [0.075, -0.02]] {
                 var p1: CGImage?, p2: CGImage?; Space.least = 34; slow += time { p1 = space.picture(one, shift, push: 0.03, 800, 800) }; Space.least = 4; quick += time { p2 = space.picture(one, shift, push: 0.03, 800, 800) }
                 if let p1, let p2 { let q = Deep.bytes(p1, 400, 400), r = Deep.bytes(p2, 400, 400); var off = 0; for k in q.indices { let d = Int(q[k]) - Int(r[k]); if abs(d) > 12 { off += 1 } }; worst = max(worst, Double(off) * 100 / Double(q.count)) }
             }
-            check(worst < 1.5, "speed: \(s.title): \(String(format: "layers %.0f ms, was %.0f; four pictures %.0f ms, was %.0f; %.2f%% of the dots differ at most", t7, t8, quick, slow, worst))")
-            for (n, sh) in [("left", SIMD2<Float>(-0.075, 0.02)), ("right", [0.075, -0.02])] { save(space.picture(one, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-a-before"); save(space.picture(two, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-b-behind") }
+            check(worst < 1.5, "speed: \(title): \(String(format: "layers %.0f ms, was %.0f; four pictures %.0f ms, was %.0f; %.2f%% of the dots differ at most", t7, t8, quick, slow, worst))")
             let t9 = Date(); _ = space.ready(cover); let ta = Date(); _ = space.ready(cover); if i == 0 { say("speed: a cover \(Int(ta.timeIntervalSince(t9) * 1000)) ms, the same one again \(Int(Date().timeIntervalSince(ta) * 1000)) ms") }
         }
     }
