@@ -441,7 +441,8 @@ enum PhoneTest {
         check(t2 < t1 && t4 < t3, "speed: both ways are faster")
         let s = (0..<2 * m.chunk).map { _ in noise() }; var x = [[Float]](), y = x
         for (skip, have) in [(0, m.chunk), (m.edge, m.chunk), (0, 90_000)] {
-            let s = Array(s[..<(have * 2)]), t5 = time { x = (0..<2).map { c in slowSide(s, c, skip, m.chunk) } }, t6 = time { y = Samples.sides(s, skip: skip, count: m.chunk) }
+            let some: [Float] = Array(s.prefix(have * 2))
+            let t5 = time { x = [slowSide(some, 0, skip, m.chunk), slowSide(some, 1, skip, m.chunk)] }, t6 = time { y = Samples.sides(some, skip: skip, count: m.chunk) }
             check(x == y, "speed: left and right \(String(format: "%.1f ms, was %.1f", t6, t5))")
         }
         let v = Ears.voiceOnly(sides, c, m.edge, m.step); var w = [Float]()
