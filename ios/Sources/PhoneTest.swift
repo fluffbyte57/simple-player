@@ -495,9 +495,9 @@ enum PhoneTest {
                 } } }
             return jump / max(1, usual)
         }
-        var all: [(String, UIImage, [Float]?)] = [("flames", Flames.draw(1000, depth: false), Flames.depth())]
-        for s in songs where s.artist == "Deep Test" { if let c = await Library.cover(s.url) { all.append((s.title, c, nil)) } }
-        for (i, (title, cover, known)) in all.enumerated() {
+        var covers: [(String, UIImage, [Float]?)] = [("flames", Flames.draw(1000, depth: false), Flames.depth())]
+        for s in songs where s.artist == "Deep Test" { if let c = await Library.cover(s.url) { covers.append((s.title, c, nil)) } }
+        for (i, (title, cover, known)) in covers.enumerated() {
             guard let f = Deep.flat(cover, 1024), let depth = known ?? Deep.depth(f) else { check(false, "speed: no cover"); continue }
             var l: Deep.Layers?, g: Deep.Layers?, seams = [Double]()
             for (n, (b, m)) in [(false, false), (true, false), (false, true), (true, true)].enumerated() {
