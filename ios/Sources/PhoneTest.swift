@@ -456,15 +456,15 @@ enum PhoneTest {
         func save(_ c: CGImage?, _ n: String) { if let c { try? UIImage(cgImage: c).jpegData(compressionQuality: 0.88)?.write(to: out.appendingPathComponent(n + ".jpg")) } }
         for (i, s) in songs.filter({ $0.artist == "Deep Test" }).enumerated() {
             guard let cover = await Library.cover(s.url), let f = Deep.flat(cover, 1024), let depth = Deep.depth(f) else { check(false, "speed: no cover"); continue }
-            var l: Deep.Layers?; let t7 = time { l = Deep.layers(f, depth) }; Deep.guided = true; var g: Deep.Layers?; let t8 = time { g = Deep.layers(f, depth) }; Deep.guided = false
+            var l: Deep.Layers?; Deep.behind = false; let t8 = time { l = Deep.layers(f, depth) }; Deep.behind = true; var g: Deep.Layers?; let t7 = time { g = Deep.layers(f, depth) }
             guard let l, let g, let one = space.scene(l), let two = space.scene(g) else { check(false, "speed: no scene"); continue }
             var worst = 0.0, quick = 0.0, slow = 0.0
             for shift in [SIMD2<Float>(0.004, 0), [0.02, -0.01], [-0.045, 0.018], [0.075, -0.02]] {
                 var p1: CGImage?, p2: CGImage?; Space.least = 34; slow += time { p1 = space.picture(one, shift, push: 0.03, 800, 800) }; Space.least = 4; quick += time { p2 = space.picture(one, shift, push: 0.03, 800, 800) }
                 if let p1, let p2 { let q = Deep.bytes(p1, 400, 400), r = Deep.bytes(p2, 400, 400); var off = 0; for k in q.indices { let d = Int(q[k]) - Int(r[k]); if abs(d) > 12 { off += 1 } }; worst = max(worst, Double(off) * 100 / Double(q.count)) }
             }
-            check(worst < 1.5, "speed: \(s.title): \(String(format: "layers %.0f ms, with edges followed %.0f; four pictures %.0f ms, was %.0f; %.2f%% of the dots differ at most", t7, t8, quick, slow, worst))")
-            for (n, sh) in [("left", SIMD2<Float>(-0.075, 0.02)), ("right", [0.075, -0.02])] { save(space.picture(one, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-a-now"); save(space.picture(two, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-b-followed") }
+            check(worst < 1.5, "speed: \(s.title): \(String(format: "layers %.0f ms, was %.0f; four pictures %.0f ms, was %.0f; %.2f%% of the dots differ at most", t7, t8, quick, slow, worst))")
+            for (n, sh) in [("left", SIMD2<Float>(-0.075, 0.02)), ("right", [0.075, -0.02])] { save(space.picture(one, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-a-before"); save(space.picture(two, sh, push: 0.05, 900, 900), "rope-\(i)-\(n)-b-behind") }
             let t9 = Date(); _ = space.ready(cover); let ta = Date(); _ = space.ready(cover); if i == 0 { say("speed: a cover \(Int(ta.timeIntervalSince(t9) * 1000)) ms, the same one again \(Int(Date().timeIntervalSince(ta) * 1000)) ms") }
         }
     }

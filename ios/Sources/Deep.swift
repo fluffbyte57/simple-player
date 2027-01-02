@@ -195,34 +195,13 @@ enum Deep {
         return out
     }
 
-    static var guided = false                               // being tried out in the self test
-    // The depth takes over the edges of the picture itself (a guided filter), so a thin rope is near or far as a whole
-    private static func follow(_ d: [Float], _ px: [UInt8], _ w: Int, _ h: Int, _ r: Int = 7, _ eps: Float = 0.0012) -> [Float] {
-        let n = w * h, size = r * 2 + 1, box = [Float](repeating: 1 / Float(size), count: size)
-        func mean(_ a: [Float]) -> [Float] {
-            var a = a, out = a
-            a.withUnsafeMutableBytes { p in out.withUnsafeMutableBytes { q in
-                var i = vImage_Buffer(data: p.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), e = vImage_Buffer(data: q.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
-                vImageSepConvolve_PlanarF(&i, &e, nil, 0, 0, box, UInt32(size), box, UInt32(size), 0, 0, vImage_Flags(kvImageEdgeExtend))
-            } }
-            return out
-        }
-        var g = [Float](repeating: 0, count: n)
-        for i in 0..<n { let red = Float(px[i * 4]) * 0.3, green = Float(px[i * 4 + 1]) * 0.59, blue = Float(px[i * 4 + 2]) * 0.11; g[i] = (red + green + blue) / 255 }
-        let mg = mean(g), md = mean(d), gg = mean(vDSP.multiply(g, g)), gd = mean(vDSP.multiply(g, d))
-        var a = [Float](repeating: 0, count: n), b = a
-        for i in 0..<n { a[i] = (gd[i] - mg[i] * md[i]) / (gg[i] - mg[i] * mg[i] + eps); b[i] = md[i] - a[i] * mg[i] }
-        let ma = mean(a), mb = mean(b)
-        var out = [Float](repeating: 0, count: n)
-        for i in 0..<n { let v: Float = ma[i] * g[i] + mb[i]; out[i] = max(0, min(1, v)) }
-        return out
-    }
+    static var behind = true                                // the self test turns it off to compare
 
     static func layers(_ color: CGImage, _ depth: [Float], width w: Int = side, height h: Int = side) -> Layers {
         let px = bytes(color, w, h), calm = drawn(px)
         // Gaps in thin things like towers and branches are closed, so they move as one. Then everything in front gets a
         // slightly wider outline, so its edge isn't left behind. In a drawing there's hardly any depth to find.
-        let closed = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), whole = guided ? follow(closed, px, w, h) : closed, near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
+        let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
         // Mostly to the sides, because that's where it moves. Water or a floor gets further away upwards, and compared with
         // that it would look like something in front.
         // What's in front is cut out. Far pixels count most when the holes are filled.
@@ -233,22 +212,54 @@ enum Deep {
             k[i] = hole ? 0 : 0.002 + u * u * u * u; c[i] = v * k[i]
         }
         var filled = fill(c, k, w, h)
-        // Smooth colours look like a smear on water or grass. So every row goes on into the hole with what's next to it,
-        // mirrored, mostly from the side that's further away. Where there's nothing next to it, the smooth colour stays.
-        for y in 0..<h {
-            let row = y * w; var x = 0
-            while x < w {
-                if k[row + x] > 0 { x += 1; continue }
-                var e = x; while e < w, k[row + e] == 0 { e += 1 }
-                for i in x..<e {
-                    var sum = SIMD4<Float>.zero, all: Float = 0
-                    for (j, d) in [(2 * x - 1 - i, i - x + 1), (2 * e - 1 - i, e - i)] where j >= 0 && j < w && k[row + j] > 0 {
-                        let f = k[row + j] / Float(d), g = f * f * f
-                        sum += c[row + j] / k[row + j] * g; all += g
+        // Smooth colours look like a smear on water or grass. So every hidden dot takes over what's directly behind the edge of
+        // the thing that hides it, left or right, as a mirror image: behind the cup is the spoon, and behind the spoon the
+        // table. Mostly from the closer side. Where there's nothing, the smooth colour stays.
+        if behind {
+            let reach = 60, source = filled
+            near.withUnsafeBufferPointer { near in
+                for y in 0..<h {
+                    let row = y * w
+                    for x in 0..<w where k[row + x] == 0 {
+                        let limit = near[row + x] - 0.1
+                        var sum = SIMD4<Float>.zero, all: Float = 0
+                        for way in [-1, 1] {
+                            var j = x + way, far = 1
+                            while far <= reach, j >= 0, j < w, near[row + j] >= limit { j += way; far += 1 }
+                            guard far <= reach, j >= 0, j < w else { continue }
+                            // Mirrored at the edge, as long as it's still behind
+                            var m = j + way * (far - 1); let edge = j
+                            let there = near[row + edge]
+                            func fits(_ m: Int) -> Bool { m >= 0 && m < w && near[row + m] < limit && abs(near[row + m] - there) <= 0.12 }
+                            if !fits(m) {
+                                // Not enough of it: what there is takes turns
+                                var n = 1; while n < far, fits(edge + way * n) { n += 1 }
+                                m = edge + way * ((far - 1) % n)
+                            }
+                            let i = (row + m) * 4, g = 1 / Float(far * far * far)
+                            let v = SIMD4<Float>(Float(px[i]), Float(px[i + 1]), Float(px[i + 2]), near[row + m] * 255)
+                            sum += v * g; all += g
+                        }
+                        filled[row + x] = all > 0 ? sum / all : source[row + x]
                     }
-                    if all > 1e-20 { let deep = filled[row + i].w; filled[row + i] = sum / all; filled[row + i].w = deep }
                 }
-                x = e
+            }
+        } else {
+        for y in 0..<h {
+                let row = y * w; var x = 0
+                while x < w {
+                    if k[row + x] > 0 { x += 1; continue }
+                    var e = x; while e < w, k[row + e] == 0 { e += 1 }
+                    for i in x..<e {
+                        var sum = SIMD4<Float>.zero, all: Float = 0
+                        for (j, d) in [(2 * x - 1 - i, i - x + 1), (2 * e - 1 - i, e - i)] where j >= 0 && j < w && k[row + j] > 0 {
+                            let f = k[row + j] / Float(d), g = f * f * f
+                            sum += c[row + j] / k[row + j] * g; all += g
+                        }
+                        if all > 1e-20 { let deep = filled[row + i].w; filled[row + i] = sum / all; filled[row + i].w = deep }
+                    }
+                    x = e
+                }
             }
         }
         var plate = [UInt8](repeating: 255, count: w * h * 4)
