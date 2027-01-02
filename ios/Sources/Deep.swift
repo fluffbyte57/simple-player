@@ -272,7 +272,8 @@ enum Deep {
             let guess = fill(c, k, w, h)
             // Thin struts and ropes are easily missed. But they have another colour than what's behind them, and than what's
             // right next to them. A glow or smoke only has the first.
-            let around = (0..<3).map { c in soft((0..<w * h).map { Float(px[$0 * 4 + c]) }, w, h) }
+            var around = [[Float]](), tone = [Float](repeating: 0, count: w * h)
+            for c in 0..<3 { for i in 0..<w * h { tone[i] = Float(px[i * 4 + c]) }; around.append(soft(tone, w, h)) }
             var odd = [Float](repeating: 0, count: w * h)
             for i in 0..<w * h where near[i] - far[i] > 0.1 {
                 let r = abs(Float(px[i * 4]) - guess[i].x), g = abs(Float(px[i * 4 + 1]) - guess[i].y), b = abs(Float(px[i * 4 + 2]) - guess[i].z)
