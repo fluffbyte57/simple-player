@@ -200,6 +200,15 @@ enum Deep {
     static var holes: [Bool] = []
     #endif
 
+    private static func soft(_ a: [Float], _ w: Int, _ h: Int) -> [Float] {
+        var a = a, out = a; let box = [Float](repeating: 1 / 13, count: 13)
+        a.withUnsafeMutableBytes { p in out.withUnsafeMutableBytes { q in
+            var i = vImage_Buffer(data: p.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), e = vImage_Buffer(data: q.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
+            vImageSepConvolve_PlanarF(&i, &e, nil, 0, 0, box, 13, box, 13, 0, 0, vImage_Flags(kvImageEdgeExtend))
+        } }
+        return out
+    }
+
     // No seams where something was uncovered. Brightness and colour flow in from what's really around the spot, like a skin
     // stretched over it. Only the fine texture of the filled-in piece goes on top, and never rougher than the background
     // next to it is: a smooth glow stays smooth, water keeps its waves. So a piece that doesn't fit can't show its edges.
@@ -221,19 +230,11 @@ enum Deep {
             }
         }
         // Texture is what's left when the soft version is taken away
-        func soft(_ a: [Float]) -> [Float] {
-            var a = a, out = a; let box = [Float](repeating: 1 / 13, count: 13)
-            a.withUnsafeMutableBytes { p in out.withUnsafeMutableBytes { q in
-                var i = vImage_Buffer(data: p.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4), e = vImage_Buffer(data: q.baseAddress!, height: UInt(h), width: UInt(w), rowBytes: w * 4)
-                vImageSepConvolve_PlanarF(&i, &e, nil, 0, 0, box, 13, box, 13, 0, 0, vImage_Flags(kvImageEdgeExtend))
-            } }
-            return out
-        }
         var fine = [[Float]](), rough = [SIMD4<Float>](repeating: .zero, count: n), kr = [Float](repeating: 0, count: n)
         for c in 0..<3 {
             var all = [Float](repeating: 0, count: n)
             for i in 0..<n { all[i] = k[i] == 0 ? filled[i][c] : Float(px[i * 4 + c]) }
-            let low = soft(all); fine.append(zip(all, low).map { $0 - $1 })
+            let low = soft(all, w, h); fine.append(zip(all, low).map { $0 - $1 })
         }
         // How rough is the real background? Not measured right next to a hole, where the edge itself would count.
         var mark = [Float](repeating: 0, count: n); for i in holes { mark[i] = 1 }
@@ -269,11 +270,14 @@ enum Deep {
             var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
             for i in 0..<w * h where near[i] - far[i] <= 0.1 { let u = 1 - near[i], e = 0.002 + u * u * u * u; k[i] = e; c[i] = SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), 0) * e }
             let guess = fill(c, k, w, h)
-            // Thin struts and ropes are easily missed. But they have another colour than what's behind them.
+            // Thin struts and ropes are easily missed. But they have another colour than what's behind them, and than what's
+            // right next to them. A glow or smoke only has the first.
+            let around = (0..<3).map { c in soft((0..<w * h).map { Float(px[$0 * 4 + c]) }, w, h) }
             var odd = [Float](repeating: 0, count: w * h)
             for i in 0..<w * h where near[i] - far[i] > 0.1 {
                 let r = abs(Float(px[i * 4]) - guess[i].x), g = abs(Float(px[i * 4 + 1]) - guess[i].y), b = abs(Float(px[i * 4 + 2]) - guess[i].z)
-                odd[i] = max(0, min(1, (max(r, max(g, b)) - 26) / 26))
+                let r2 = abs(Float(px[i * 4]) - around[0][i]), g2 = abs(Float(px[i * 4 + 1]) - around[1][i]), b2 = abs(Float(px[i * 4 + 2]) - around[2][i])
+                odd[i] = max(0, min(1, (max(r, max(g, b)) - 26) / 26)) * max(0, min(1, (max(r2, max(g2, b2)) - 12) / 14))
             }
             odd = spread(odd, w, h, 1, near: true)
             for i in 0..<w * h {

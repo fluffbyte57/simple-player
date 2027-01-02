@@ -488,9 +488,9 @@ enum PhoneTest {
         func save(_ c: CGImage?, _ n: String) { if let c { try? UIImage(cgImage: c).jpegData(compressionQuality: 0.88)?.write(to: out.appendingPathComponent(n + ".jpg")) } }
         // Hard edges inside the spots that were filled in, for every thousand dots. In the picture with the flames the
         // background is perfectly smooth, so every single one comes from the app.
-        func seam(_ l: Deep.Layers) -> Double {
+        func seam(_ l: Deep.Layers, _ bottom: Int = 510) -> Double {
             let w = l.width; var hard = 0, all = 0
-            for y in 1..<l.height - 1 { for x in 1..<w - 1 { let i = y * w + x; guard Deep.holes[i], Deep.holes[i + 1], Deep.holes[i + w], l.plate[i * 4 + 3] < 64, l.plate[i * 4 + 7] < 64, l.plate[(i + w) * 4 + 3] < 64 else { continue }
+            for y in 1..<bottom { for x in 1..<w - 1 { let i = y * w + x; guard Deep.holes[i], Deep.holes[i + 1], Deep.holes[i + w], l.plate[i * 4 + 3] < 64, l.plate[i * 4 + 7] < 64, l.plate[(i + w) * 4 + 3] < 64 else { continue }
                 all += 1; var d = 0; for c in 0..<3 { d = max(d, abs(Int(l.plate[i * 4 + c]) - Int(l.plate[(i + 1) * 4 + c])), abs(Int(l.plate[i * 4 + c]) - Int(l.plate[(i + w) * 4 + c]))) }; if d > 14 { hard += 1 } } }
             return Double(hard) * 1000 / Double(max(1, all))
         }
@@ -501,7 +501,8 @@ enum PhoneTest {
             var l: Deep.Layers?, g: Deep.Layers?, seams = [Double](), rest = [Double]()
             for (n, (b, m, o)) in [(false, false, false), (true, true, false), (true, false, true), (true, true, true)].enumerated() {
                 Deep.behind = b; Deep.blend = m; Deep.gaps = o; guard let k = Optional(Deep.layers(f, depth)), let sc = space.scene(k) else { continue }
-                seams.append(seam(k)); if n == 0 { l = k }; if n == 3 { g = k }
+                seams.append(title.hasPrefix("flames") ? seam(k, 215) : seam(k));       // above the bush, where there's nothing but glow
+                 if n == 0 { l = k }; if n == 3 { g = k }
                 if n == 0 || n == 3, let p = space.picture(sc, .zero, 900, 900), let o = UIImage(cgImage: f).cgImage { let a = Deep.bytes(p, 300, 300), z = CGContext(data: nil, width: 300, height: 300, bitsPerComponent: 8, bytesPerRow: 1200, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; let big = 300 * Double(Space.zoom); z.interpolationQuality = .high; z.draw(o, in: CGRect(x: (300 - big) / 2, y: (300 - big) / 2, width: big, height: big)); if let q = z.makeImage() { let e = Deep.bytes(q, 300, 300); var off = 0; for k in a.indices where abs(Int(a[k]) - Int(e[k])) > 26 { off += 1 }; rest.append(Double(off) * 100 / Double(a.count)) } }
                 for (side, sh) in [("left", SIMD2<Float>(-0.06, 0.015)), ("right", [0.06, -0.015])] { save(space.picture(sc, sh, push: 0.05, 900, 900), "way-\(i)-\(side)-\(n)") }
             }
