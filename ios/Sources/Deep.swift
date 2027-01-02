@@ -265,10 +265,19 @@ enum Deep {
         var real = near, solid = [UInt8](repeating: 255, count: w * h)
         if gaps {
             let one = spread(depth, w, h, 1, near: true), two = spread(depth, w, h, 2, near: true)
+            // What the background would look like there, from what's around
+            var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
+            for i in 0..<w * h where near[i] - far[i] <= 0.1 { let u = 1 - near[i], e = 0.002 + u * u * u * u; k[i] = e; c[i] = SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), 0) * e }
+            let guess = fill(c, k, w, h)
             for i in 0..<w * h {
                 real[i] = min(near[i], 0.4 + (two[i] - 0.4) * (1 - calm))
                 let step = near[i] - far[i]; guard step > 0.1 else { continue }
-                let x = ((0.4 + (one[i] - 0.4) * (1 - calm)) - far[i]) / step, a = max(0, min(1, (x - 0.35) / 0.3))
+                let x = ((0.4 + (one[i] - 0.4) * (1 - calm)) - far[i]) / step; var a = max(0, min(1, (x - 0.35) / 0.3))
+                // Thin struts and ropes are easily missed. But they have another colour than what's behind them.
+                let r = abs(Float(px[i * 4]) - guess[i].x), g = abs(Float(px[i * 4 + 1]) - guess[i].y), b = abs(Float(px[i * 4 + 2]) - guess[i].z)
+                let other = max(0, min(1, (max(r, max(g, b)) - 26) / 26))
+                if other > a { a = other }
+                if other > 0.5 { real[i] = near[i] }
                 solid[i] = UInt8(a * a * (3 - 2 * a) * 255)
             }
         }
