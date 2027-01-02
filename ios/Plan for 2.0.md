@@ -21,6 +21,7 @@ Everything here is built on the `beta-crunch` branch. Each part goes out as its 
 | 1.9.14 | The screen stays on with lyrics, stronger 3D movement | first version |
 | 1.9.15 | All lyrics fine-tuned on the charger, clean edges, less work when opening | first version |
 | 1.9.16 | Living covers: water, sky and leaves move, as an experiment | first version |
+| 1.9.17 | No hard edges in 3D covers, faster fine-tuning on the charger | first version |
 | 2.0.0 | Public and stable, only after the owner says go | |
 
 ## How each part works

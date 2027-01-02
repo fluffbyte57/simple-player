@@ -1,6 +1,13 @@
 **This is a beta.** It's one of the steps on the way to 2.0, so something may not work yet. The stable version is [1.8.0](https://github.com/fluffbyte57/simple-player/releases/tag/ios-v1.8.0). Install it over the app you have: your music, playlists, pins and listening history stay.
 
-**New in 1.9.16**
+**New in 1.9.17**
+- **No more hard edges in 3D covers.** When something moves aside, color and brightness now flow in from what's really around that spot, and it's never rougher than the background next to it. Gaps, like between two flames, are see-through now, so the background behind them stays where it is.
+- **What was hidden fits better:** behind a cup you see the spoon, and behind the spoon the table.
+- **Lyrics for your whole library are fine-tuned faster** on the charger, with shorter breaks as long as the iPhone stays cool.
+- **Covers you've just seen are back at once,** for example when you go back a song. The graphics chip also only works as hard as the movement needs.
+- All covers are made once more for this.
+
+**From 1.9.16**
 - **Another experiment: living covers.** A model recognizes water, sky, trees, grass and flowers in a cover. Then water ripples and clouds drift, in the player and on the lock screen. Leaves only get a breath of wind. Water is also matched by its colors in that very picture, so trees and boats next to it stay where they are. Everything else stays still, and covers without any of these look like before. It's off. Turn it on under **Settings > Simple Player > Living covers**, then open the app once. It makes the app about 30 MB bigger.
 - **3D covers look better:** drawn covers with plain colors stay calm instead of bending, thin things like towers and branches don't wobble, and edges are cleaner.
 - **Expanded covers** no longer show ghosts of the picture at the top and bottom.

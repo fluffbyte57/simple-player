@@ -220,11 +220,11 @@ enum Deep {
         smooth.withUnsafeMutableBufferPointer { s in
             for round in 0..<34 {
                 for z in 0..<holes.count {
-                    let i = holes[round % 2 == 0 ? z : holes.count - 1 - z], x = i % w; var sum = SIMD4<Float>.zero, c: Float = 0
-                    if x > 0, k[i - 1] == 0 || near[i - 1] < near[i] - 0.05 { sum += s[i - 1]; c += 1 }
-                    if x < w - 1, k[i + 1] == 0 || near[i + 1] < near[i] - 0.05 { sum += s[i + 1]; c += 1 }
-                    if i >= w, k[i - w] == 0 || near[i - w] < near[i] - 0.05 { sum += s[i - w]; c += 1 }
-                    if i < n - w, k[i + w] == 0 || near[i + w] < near[i] - 0.05 { sum += s[i + w]; c += 1 }
+                    let i = holes[round % 2 == 0 ? z : holes.count - 1 - z], x = i % w, back = min(near[i] - 0.05, filled[i].w / 255 + 0.1); var sum = SIMD4<Float>.zero, c: Float = 0
+                    if x > 0, k[i - 1] == 0 || near[i - 1] < back { sum += s[i - 1]; c += 1 }
+                    if x < w - 1, k[i + 1] == 0 || near[i + 1] < back { sum += s[i + 1]; c += 1 }
+                    if i >= w, k[i - w] == 0 || near[i - w] < back { sum += s[i - w]; c += 1 }
+                    if i < n - w, k[i + w] == 0 || near[i + w] < back { sum += s[i + w]; c += 1 }
                     if c > 0 { s[i] = sum / c }
                 }
             }
@@ -309,7 +309,7 @@ enum Deep {
                     for x in 0..<w where k[row + x] == 0 {
                         var sum = SIMD4<Float>.zero, all: Float = 0
                         for way in [-1, 1] {
-                            var limit = near[row + x] - 0.1, j = x + way, found = -1, wide = 0
+                            var limit = near[row + x] - 0.1, j = x + way, found = -1, wide = 0, strip = (at: -1, wide: 0)
                             func far(_ j: Int) -> Int { abs(j - x) }
                             while j >= 0, j < w, far(j) <= reach {
                                 if near[row + j] >= limit { j += way; continue }
@@ -319,8 +319,10 @@ enum Deep {
                                 let there = near[row + j]; var m = j; wide = 0
                                 while m >= 0, m < w, wide < 64, abs(near[row + m] - there) <= 0.1 { m += way; wide += 1 }
                                 if wide >= 14 || m < 0 || m >= w { found = j; break }
+                                if wide > strip.wide { strip = (j, wide) }
                                 limit = there - 0.06; j = m
                             }
+                            if found < 0, strip.wide >= 3 { found = strip.at; wide = strip.wide }
                             guard found >= 0, wide > 0 else { continue }
                             // Back and forth, like between two mirrors
                             let d = far(found), t = (d - 1) % (2 * wide), m = found + way * (t < wide ? t : 2 * wide - 1 - t)
