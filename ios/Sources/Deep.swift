@@ -17,7 +17,7 @@ enum Deep {
     static let side = 512
 
     // A picture with its depth, and the same picture without the things in front
-    struct Layers { var color: CGImage, depth: [UInt8], plate: [UInt8], width: Int, height: Int, life: [UInt8]? = nil }      // the plate has its own depth in the fourth number
+    struct Layers { var color: CGImage, depth: [UInt8], plate: [UInt8], width: Int, height: Int, life: [UInt8]? = nil, solid: [UInt8] = [] }      // the plate has its own depth in the fourth number
 
     // MARK: How near is it?
 
@@ -195,7 +195,7 @@ enum Deep {
         return out
     }
 
-    static var behind = true, blend = true                  // the self test turns them off to compare
+    static var behind = true, blend = true, gaps = true                  // the self test turns them off to compare
     #if DEBUG
     static var holes: [Bool] = []
     #endif
@@ -209,7 +209,7 @@ enum Deep {
         // The skin: every spot becomes the average of its neighbours, as long as they're behind as well
         var smooth = skin
         smooth.withUnsafeMutableBufferPointer { s in
-            for round in 0..<36 {
+            for round in 0..<26 {
                 for z in 0..<holes.count {
                     let i = holes[round % 2 == 0 ? z : holes.count - 1 - z], x = i % w; var sum = SIMD4<Float>.zero, c: Float = 0
                     if x > 0, k[i - 1] == 0 || near[i - 1] < near[i] - 0.05 { sum += s[i - 1]; c += 1 }
@@ -239,9 +239,9 @@ enum Deep {
         var mark = [Float](repeating: 0, count: n); for i in holes { mark[i] = 1 }
         let close = spread(mark, w, h, 7, near: true)
         for i in 0..<n where k[i] > 0 {
-            kr[i] = close[i] > 0 ? k[i] * 0.0005 : k[i]
-            let a = fine[0][i], b = fine[1][i], c = fine[2][i], e = close[i] > 0 ? Float(4) : (a * a + b * b + c * c) / 3
-            rough[i] = SIMD4<Float>(repeating: e) * kr[i]
+            if close[i] > 0 { continue }
+            let a = fine[0][i], b = fine[1][i], c = fine[2][i], e = (a * a + b * b + c * c) / 3
+            kr[i] = k[i]; rough[i] = SIMD4<Float>(repeating: e) * k[i]
         }
         let level = fill(rough, kr, w, h)
         var out = filled
@@ -260,11 +260,23 @@ enum Deep {
         let whole = spread(spread(depth, w, h, 7, near: true), w, h, 7, near: false), near = spread(whole, w, h, 2, near: true).map { 0.4 + ($0 - 0.4) * (1 - calm) }, far = spread(near, w, h, 48, up: 5, near: false)
         // Mostly to the sides, because that's where it moves. Water or a floor gets further away upwards, and compared with
         // that it would look like something in front.
+        // But what you see through those gaps is still background, and it has to stay there. `solid` says what really is in
+        // front, `real` how far away things are without the gaps being closed.
+        var real = near, solid = [UInt8](repeating: 255, count: w * h)
+        if gaps {
+            let one = spread(depth, w, h, 1, near: true), two = spread(depth, w, h, 2, near: true)
+            for i in 0..<w * h {
+                real[i] = min(near[i], 0.4 + (two[i] - 0.4) * (1 - calm))
+                let step = near[i] - far[i]; guard step > 0.1 else { continue }
+                let x = ((0.4 + (one[i] - 0.4) * (1 - calm)) - far[i]) / step, a = max(0, min(1, (x - 0.35) / 0.3))
+                solid[i] = UInt8(a * a * (3 - 2 * a) * 255)
+            }
+        }
         // What's in front is cut out. Far pixels count most when the holes are filled.
         var c = [SIMD4<Float>](repeating: .zero, count: w * h), k = [Float](repeating: 0, count: w * h)
         for i in 0..<w * h {
-            let v = SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), near[i] * 255)
-            let hole = near[i] - far[i] > 0.1, u = 1 - near[i]
+            let v = SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), real[i] * 255)
+            let hole = near[i] - far[i] > 0.1 && real[i] - far[i] > 0.5 * (near[i] - far[i]), u = 1 - real[i]
             k[i] = hole ? 0 : 0.002 + u * u * u * u; c[i] = v * k[i]
         }
         var filled = fill(c, k, w, h); let skin = filled
@@ -273,7 +285,7 @@ enum Deep {
         // table. Mostly from the closer side. Where there's nothing, the smooth colour stays.
         if behind {
             let reach = 60, source = filled
-            near.withUnsafeBufferPointer { near in
+            real.withUnsafeBufferPointer { near in
                 for y in 0..<h {
                     let row = y * w
                     for x in 0..<w where k[row + x] == 0 {
@@ -320,17 +332,16 @@ enum Deep {
                 }
             }
         }
-        if blend { filled = seamless(filled, skin, px, k, near, w, h) }
+        if blend { filled = seamless(filled, skin, px, k, real, w, h) }
         #if DEBUG
         holes = k.map { $0 == 0 }
         #endif
         var plate = [UInt8](repeating: 255, count: w * h * 4)
         for i in 0..<w * h {
-            let hole = near[i] - far[i] > 0.1
-            let v = hole ? filled[i] : SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), near[i] * 255)
+            let v = k[i] == 0 ? filled[i] : SIMD4<Float>(Float(px[i * 4]), Float(px[i * 4 + 1]), Float(px[i * 4 + 2]), real[i] * 255)
             for j in 0..<4 { plate[i * 4 + j] = UInt8(max(0, min(255, v[j]))) }
         }
-        return Layers(color: color, depth: near.map { UInt8($0 * 255) }, plate: plate, width: w, height: h)
+        return Layers(color: color, depth: near.map { UInt8($0 * 255) }, plate: plate, width: w, height: h, solid: solid)
     }
 
     // Is it a drawing, with a handful of plain colours? 0 is a photo. The model sees depth in those, too, but it isn't there.
@@ -547,7 +558,7 @@ final class Space {
         float pd = plate.sample(s, uv).a;
         for (int i = 0; i < 3; i++) pd = plate.sample(s, uv - shift * (pd - focus)).a;
         float3 back = plate.sample(s, uv - shift * (pd - focus)).rgb;
-        return mix(front, back, smoothstep(0.05, 0.12, over));
+        return mix(back, front, (1 - smoothstep(0.05, 0.12, over)) * depth.sample(s, q).g);
     }
     fragment float4 look(Dot in [[stage_in]], constant Look &l [[buffer(0)]], texture2d<float> color [[texture(0)]], texture2d<float> depth [[texture(1)]], texture2d<float> plate [[texture(2)]], texture2d<float> life [[texture(4)]]) {
         return float4(see(in.uv, l.shift, l.zoom, l.focus, l.push, l.time, l.lives, l.least, color, depth, plate, life), 1);
@@ -582,8 +593,9 @@ final class Space {
         x?.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: b, bytesPerRow: w * size)
         return x
     }
+    private func pairs(_ a: [UInt8], _ b: [UInt8]) -> [UInt8] { var o = [UInt8](repeating: 255, count: a.count * 2); for i in a.indices { o[i * 2] = a[i]; if i < b.count { o[i * 2 + 1] = b[i] } }; return o }
     func scene(_ l: Deep.Layers) -> Scene? {
-        guard let c = texture(Deep.bytes(l.color, l.color.width, l.color.height), l.color.width, l.color.height, .rgba8Unorm, 4), let d = texture(l.depth, l.width, l.height, .r8Unorm, 1), let p = texture(l.plate, l.width, l.height, .rgba8Unorm, 4) else { return nil }
+        guard let c = texture(Deep.bytes(l.color, l.color.width, l.color.height), l.color.width, l.color.height, .rgba8Unorm, 4), let d = texture(pairs(l.depth, l.solid), l.width, l.height, .rg8Unorm, 2), let p = texture(l.plate, l.width, l.height, .rgba8Unorm, 4) else { return nil }
         guard let f = l.life.flatMap({ texture($0, l.width, l.height, .rgba8Unorm, 4) }) ?? texture([0, 0, 0, 0], 1, 1, .rgba8Unorm, 4) else { return nil }
         return Scene(color: c, depth: d, plate: p, life: f, lives: l.life != nil)
     }
