@@ -490,7 +490,7 @@ enum PhoneTest {
         // background is perfectly smooth, so every single one comes from the app.
         func seam(_ l: Deep.Layers) -> Double {
             let w = l.width; var hard = 0, all = 0
-            for y in 1..<l.height - 1 { for x in 1..<w - 1 { let i = y * w + x; guard Deep.holes[i], Deep.holes[i + 1], Deep.holes[i + w] else { continue }
+            for y in 1..<l.height - 1 { for x in 1..<w - 1 { let i = y * w + x; guard Deep.holes[i], Deep.holes[i + 1], Deep.holes[i + w], l.plate[i * 4 + 3] < 64, l.plate[i * 4 + 7] < 64, l.plate[(i + w) * 4 + 3] < 64 else { continue }
                 all += 1; var d = 0; for c in 0..<3 { d = max(d, abs(Int(l.plate[i * 4 + c]) - Int(l.plate[(i + 1) * 4 + c])), abs(Int(l.plate[i * 4 + c]) - Int(l.plate[(i + w) * 4 + c]))) }; if d > 14 { hard += 1 } } }
             return Double(hard) * 1000 / Double(max(1, all))
         }
@@ -507,6 +507,7 @@ enum PhoneTest {
             }
             Deep.behind = false; Deep.blend = false; Deep.gaps = false; let t8 = time { _ = Deep.layers(f, depth) }; Deep.behind = true; Deep.blend = true; Deep.gaps = true; let t7 = time { _ = Deep.layers(f, depth) }
             say("speed: hard edges in \(title), of 1000 dots: \(seams.map { String(format: "%.2f", $0) }.joined(separator: ", ")); standing still, \(rest.map { String(format: "%.1f", $0) }.joined(separator: " and ")) percent differ from the cover")
+            if title == "flames" { check(seams.count == 4 && seams[3] < seams[0] * 0.4, "speed: hard edges around the flames are \(String(format: "%.1f, were %.1f", seams.last ?? 0, seams.first ?? 0))") }
             guard let l, g != nil, let one = space.scene(l) else { check(false, "speed: no scene"); continue }
             var worst = 0.0, quick = 0.0, slow = 0.0
             for shift in [SIMD2<Float>(0.004, 0), [0.02, -0.01], [-0.045, 0.018], [0.075, -0.02]] {
